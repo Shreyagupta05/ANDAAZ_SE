@@ -1,0 +1,4 @@
+uploads/
+create_test_videos.py
+.venv/
+__pycache__/
