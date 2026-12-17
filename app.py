@@ -38,7 +38,7 @@ translations = {
         "mode": "Choose Cooking Mode",
         "start": "Start Cooking Journey",
         "ready": "Your cooking preferences are ready!",
-        "next": "Video Upload will be available in Phase 2.",
+       "next": "Let's preserve your family's special recipe!",
         "ghar": "Traditional family-style cooking",
         "hostel": "Simple cooking for hostel students"
     },
@@ -53,7 +53,7 @@ translations = {
         "mode": "कुकिंग मोड चुनें",
         "start": "खाना बनाना शुरू करें",
         "ready": "आपकी कुकिंग सेटिंग्स तैयार हैं!",
-        "next": "वीडियो अपलोड की सुविधा फेज़ 2 में आएगी।",
+        "next": "आइए परिवार की खास रेसिपी संजोएं!",
         "ghar": "पारंपरिक घर जैसा खाना",
         "hostel": "हॉस्टल के छात्रों के लिए आसान खाना"
     },
@@ -68,7 +68,7 @@ translations = {
         "mode": "Cooking Mode Select Karo",
         "start": "Chalo Cooking Shuru Karein",
         "ready": "Tumhari cooking preferences ready hain!",
-        "next": "Video Upload Phase 2 mein available hoga.",
+        "next": "Chalo ghar ki special recipe preserve karein!",
         "ghar": "Bilkul ghar jaisa traditional cooking",
         "hostel": "Hostel students ke liye easy cooking"
     }
@@ -101,15 +101,7 @@ with st.sidebar:
         "for future generations."
     )
 
-    st.divider()
-
-    st.subheader("☁️ Our Technology")
-
-    st.write("🐍 Python")
-    st.write("🎈 Streamlit")
-    st.write("🤖 AI Recipe Understanding (Upcoming)")
-    st.write("☁️ AWS Integration (Upcoming)")
-
+    
     st.divider()
 
     st.caption("Made with ❤️ in India")
@@ -307,6 +299,5 @@ st.caption(
 )
 
 st.caption(
-    "Built with Python + Streamlit | "
-    "AWS Integration Planned"
+    "🍲 Made with Love, Inspired by Indian Kitchens ❤️"
 )
