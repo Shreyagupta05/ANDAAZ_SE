@@ -4,9 +4,9 @@ import streamlit as st
 from utils.auth import render_login_screen, render_sidebar_user_badge, render_profile_card
 from utils.community import render_community_tab, get_user_community_stats
 from utils.transcribe import get_transcript, transcribe_in_chunks, transcribe_live_mic
+from utils.exporter import render_recipe_export_section
 from utils.aws_services import (
     get_grams_from_bedrock,
-    speak_recipe_polly,
     upload_to_s3,
     save_to_family_vault,
 )
@@ -83,9 +83,6 @@ defaults = {
     "mic_on": True,
     "transcript_ready": False,
     "transcript_data": None,
-    "live_mic_text": "",
-    "live_mic_edit_box": "",
-    "phase3_editable_transcript": "",
     "dadi_chat": [],
     "custom_grocery_items": [],
     "master_recipe_text": "",
@@ -96,28 +93,6 @@ defaults = {
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
-
-if "community_recipes" not in st.session_state:
-    st.session_state["community_recipes"] = [
-        {
-            "dadi": "Kamla Dadi (Indore)",
-            "dish": "Indori Poha",
-            "tip": "Poha dhokar 5 minute chhod do aur thodi si cheeni zaroor daalna!",
-            "likes": 42,
-        },
-        {
-            "dadi": "Savita Nani (Jaipur)",
-            "dish": "Gajar Halwa",
-            "tip": "Doodh kam aanch par kadhne do aur aakhir me 1 chammach desi ghee daalo.",
-            "likes": 36,
-        },
-        {
-            "dadi": "Meera Dadi (Lucknow)",
-            "dish": "Suji Upma",
-            "tip": "Suji ko halka khushboo aane tak dheemi aanch par bhuno, rang dark mat karna.",
-            "likes": 29,
-        },
-    ]
 
 
 # ==========================================
@@ -172,11 +147,9 @@ ui_translations = {
         "mic_btn": "✨ Convert Live Voice to Exact Grams",
         "mic_spinner": "Listening to Grandma's live voice...",
         "mic_success": "✅ Live voice captured successfully!",
-        "mic_edit_lbl": "📝 What You Spoke (Edit anytime if needed):",
-        "mic_preview_lbl": "⚖️ Instant Grams Preview (Full Recipe Card ready in Tab 2):",
         "mic_upgrade_info": "🎙️ For Live Mic, run `pip install --upgrade streamlit` in your terminal.",
-        "chunk_spinner": "Listening in 30-second smart chunks so the app stays fast...",
-        "edit_transcript_lbl": "📝 Grandma's Recipe Transcript (Edit anytime if needed):",
+        "chunk_spinner": "Listening in 15-second smart chunks so the app stays fast...",
+        "edit_transcript_lbl": "📝 Master Recipe Text (Synced from Video / Live Mic — Edit or Type anytime):",
         "grams_header": "⚖️ Andaaz to Exact Grams & Nutrition",
         "cal_lbl": "🔥 Total Calories",
         "protein_lbl": "💪 Protein",
@@ -187,22 +160,10 @@ ui_translations = {
         "card_header": "📜 Final Recipe Card & Family Vault",
         "dadi_inst_lbl": "👵 Grandma's Instructions:",
         "exact_ing_lbl": "⚖️ Exact Ingredients (Andaaz → Grams):",
-        "download_btn": "📥 Download Recipe (.txt)",
-        "polly_btn": "🔊 Play Audio Engine",
         "vault_btn": "☁️ Save to Family Vault",
-        "polly_fallback": "🔊 Local Engine Ready! Use the Hindi & English Live Voice player right below.",
         "vault_title": "📚 Family Vault (Saved Family Recipes)",
         "vault_empty": "Your Family Vault is empty — click '☁️ Save to Family Vault' above to preserve your first recipe!",
         "vault_saved_grams": "⚖️ Saved Exact Grams:",
-        "comm_header": "🤝 Family Recipe Community & Grandma Tips",
-        "share_title": "✨ Share Your Grandma's Secret Tip",
-        "share_dadi_lbl": "👵 Grandma's Name & City",
-        "share_dadi_ph": "e.g. Shanta Dadi (Indore)",
-        "share_dish_lbl": "🍲 Dish Name",
-        "share_tip_lbl": "💬 Grandma's Secret Tip",
-        "share_tip_ph": "e.g. Always add a pinch of hing in the tadka!",
-        "share_btn": "❤️ Share with Community",
-        "share_success": "🎉 Grandma's recipe tip added to the community!",
         "footer_1": "❤️ ANDAAZ SE | Preserving Memories, One Recipe at a Time",
         "footer_2": "🍲 Made with Love, Inspired by Indian Kitchens ❤️ | Local Engine Ready",
     },
@@ -249,16 +210,14 @@ ui_translations = {
         "ghar": "पारंपरिक घर जैसा खाना",
         "hostel": "हॉस्टल के छात्रों के लिए आसान और बजट वाला खाना",
         "privacy_banner": "🔒 प्राइवेसी सबसे पहले: सिर्फ हाथ, सामग्री और बर्तन रिकॉर्ड करें। चेहरा दिखाने की ज़रूरत नहीं।",
-        "mic_header": "🎤 लाइव माइक: 10 सेकंड हिंदी बोलें → तुरंत सटीक ग्राम",
+        "mic_header": "🎤 लाइव माइक: हिंदी बोलें → तुरंत सटीक ग्राम",
         "mic_prompt": "🎙️ माइक पर क्लिक करें और रेसिपी बोलें (जैसे: '1 कटोरी सूजी में थोड़ा घी और नमक डालो'):",
         "mic_btn": "✨ लाइव आवाज़ से सटीक ग्राम निकालें",
         "mic_spinner": "दादी की लाइव आवाज़ समझी जा रही है...",
         "mic_success": "✅ लाइव आवाज़ सफलतापूर्वक रिकॉर्ड हो गई!",
-        "mic_edit_lbl": "📝 आपने यह बोला (ज़रूरत हो तो यहाँ एडिट करें):",
-        "mic_preview_lbl": "⚖️ तुरंत ग्राम प्रीव्यू (पूरा रेसिपी कार्ड टैब 2 में तैयार है):",
         "mic_upgrade_info": "🎙️ लाइव माइक के लिए टर्मिनल में `pip install --upgrade streamlit` चलाएं।",
-        "chunk_spinner": "30-30 सेकंड के स्मार्ट हिस्सों में आवाज़ पढ़ी जा रही है...",
-        "edit_transcript_lbl": "📝 दादी की रेसिपी ट्रांसक्रिप्ट (ज़रूरत हो तो यहाँ एडिट करें):",
+        "chunk_spinner": "15-15 सेकंड के स्मार्ट हिस्सों में आवाज़ पढ़ी जा रही है...",
+        "edit_transcript_lbl": "📝 मास्टर रेसिपी टेक्स्ट (वीडियो / माइक से सिंक — कभी भी एडिट या टाइप करें):",
         "grams_header": "⚖️ अंदाज़ से सटीक ग्राम और पोषण",
         "cal_lbl": "🔥 कुल कैलोरी",
         "protein_lbl": "💪 प्रोटीन",
@@ -269,22 +228,10 @@ ui_translations = {
         "card_header": "📜 फाइनल रेसिपी कार्ड और फैमिली वॉल्ट",
         "dadi_inst_lbl": "👵 दादी के निर्देश:",
         "exact_ing_lbl": "⚖️ सटीक सामग्री (अंदाज़ → ग्राम):",
-        "download_btn": "📥 रेसिपी डाउनलोड करें (.txt)",
-        "polly_btn": "🔊 ऑडियो इंजन चलाएं",
         "vault_btn": "☁️ फैमिली वॉल्ट में सेव करें",
-        "polly_fallback": "🔊 लोकल इंजन तैयार! नीचे दिए गए हिंदी और अंग्रेज़ी लाइव वॉइस प्लेयर से तुरंत सुनें।",
         "vault_title": "📚 फैमिली वॉल्ट (सेव की गई पारिवारिक रेसिपी)",
         "vault_empty": "अभी फैमिली वॉल्ट खाली है — ऊपर '☁️ फैमिली वॉल्ट में सेव करें' पर क्लिक करके पहली रेसिपी सेव करें!",
         "vault_saved_grams": "⚖️ सेव किए गए सटीक ग्राम:",
-        "comm_header": "🤝 फैमिली रेसिपी कम्युनिटी और दादी के नुस्खे",
-        "share_title": "✨ अपनी दादी का सीक्रेट टिप शेयर करें",
-        "share_dadi_lbl": "👵 दादी / नानी का नाम और शहर",
-        "share_dadi_ph": "जैसे: शांता दादी (इंदौर)",
-        "share_dish_lbl": "🍲 डिश का नाम",
-        "share_tip_lbl": "💬 दादी का सीक्रेट टिप",
-        "share_tip_ph": "जैसे: तड़के में चुटकी भर हींग ज़रूर डालें!",
-        "share_btn": "❤️ कम्युनिटी में शेयर करें",
-        "share_success": "🎉 दादी का टिप कम्युनिटी में जुड़ गया!",
         "footer_1": "❤️ अंदाज़ से | यादों को संजोएं, एक-एक रेसिपी के साथ",
         "footer_2": "🍲 भारतीय रसोई से प्रेरित, प्यार से निर्मित ❤️ | लोकल इंजन तैयार",
     },
@@ -331,16 +278,14 @@ ui_translations = {
         "ghar": "Bilkul ghar jaisa traditional cooking",
         "hostel": "Hostel students ke liye easy aur budget-friendly cooking",
         "privacy_banner": "🔒 Privacy First: Sirf haath, ingredients aur kadhai record karo. Face dikhane ki zaroorat nahi.",
-        "mic_header": "🎤 Live Mic: 10 Sec Hindi Bolo → Instant Exact Grams",
+        "mic_header": "🎤 Live Mic: Hindi Bolo → Instant Exact Grams",
         "mic_prompt": "🎙️ Mic par click karo aur Hindi me recipe bolo (jaise: '1 katori suji me thoda ghee daalo'):",
         "mic_btn": "✨ Live Awaaz se Exact Grams Nikalo",
         "mic_spinner": "Dadi ki live awaaz samajh rahe hain...",
         "mic_success": "✅ Live voice capture ho gayi!",
-        "mic_edit_lbl": "📝 Aapne Ye Bola (Zaroorat ho to edit karo):",
-        "mic_preview_lbl": "⚖️ Instant Grams Preview (Poora Card Tab 2 me tayyar hai):",
         "mic_upgrade_info": "🎙️ Live Mic ke liye terminal me `pip install --upgrade streamlit` chalao.",
-        "chunk_spinner": "30-30 sec smart chunks me Dadi ki awaaz padh rahe hain...",
-        "edit_transcript_lbl": "📝 Dadi ki Recipe Transcript (Zaroorat ho to yahan edit karo):",
+        "chunk_spinner": "15-15 sec smart chunks me Dadi ki awaaz padh rahe hain...",
+        "edit_transcript_lbl": "📝 Master Recipe Text (Video / Live Mic se synced — kabhi bhi edit ya type karo):",
         "grams_header": "⚖️ Andaaz to Exact Grams & Nutrition",
         "cal_lbl": "🔥 Total Calories",
         "protein_lbl": "💪 Protein",
@@ -351,22 +296,10 @@ ui_translations = {
         "card_header": "📜 Final Recipe Card & Family Vault",
         "dadi_inst_lbl": "👵 Dadi ke Instructions:",
         "exact_ing_lbl": "⚖️ Exact Ingredients (Andaaz → Grams):",
-        "download_btn": "📥 Download Recipe (.txt)",
-        "polly_btn": "🔊 Audio Engine Suno",
         "vault_btn": "☁️ Family Vault me Save Karo",
-        "polly_fallback": "🔊 Local Engine Ready! Neeche diye Hindi & English Live Voice player se turant suno.",
         "vault_title": "📚 Family Vault (Saved Family Recipes)",
         "vault_empty": "Abhi Family Vault khali hai — upar '☁️ Family Vault me Save Karo' par click karke Dadi ki pehli recipe save karo!",
         "vault_saved_grams": "⚖️ Saved Exact Grams:",
-        "comm_header": "🤝 Family Recipe Community & Dadi Tips",
-        "share_title": "✨ Apni Dadi ki Secret Tip Share Karo",
-        "share_dadi_lbl": "👵 Dadi / Nani ka Naam & Shehar",
-        "share_dadi_ph": "e.g. Shanta Dadi (Indore)",
-        "share_dish_lbl": "🍲 Dish ka Naam",
-        "share_tip_lbl": "💬 Dadi ka Secret Tip",
-        "share_tip_ph": "e.g. Tadke me chutki bhar hing zaroor daalo!",
-        "share_btn": "❤️ Community me Share Karo",
-        "share_success": "🎉 Dadi ki recipe community me add ho gayi!",
         "footer_1": "❤️ ANDAAZ SE | Preserving Memories, One Recipe at a Time",
         "footer_2": "🍲 Made with Love, Inspired by Indian Kitchens ❤️ | Local Engine Ready",
     },
@@ -447,9 +380,6 @@ phase3_translations = {
         "need_video": "👆 Upload a cooking video or select 'Try Sample Kitchen Video' above to begin.",
         "btn": "✨ Extract Grandma's Instructions",
         "mic_note": "🔇 Preview audio is muted — voice transcript is still active.",
-        "expander": "👵 Grandma's Cooking Instructions",
-        "detected": "✨ Detected Traditional Measurements:",
-        "dish_label": "Dish:",
         "ready_status": "✅ Instructions extracted! Now open '📜 Recipe Card & Cook-Along' tab.",
     },
     "Hindi": {
@@ -457,9 +387,6 @@ phase3_translations = {
         "need_video": "👆 शुरू करने के लिए ऊपर कुकिंग वीडियो अपलोड करें या 'सैंपल किचन वीडियो' चुनें।",
         "btn": "✨ दादी के निर्देश निकालें",
         "mic_note": "🔇 प्रीव्यू ऑडियो म्यूट है — वॉइस ट्रांसक्रिप्ट सक्रिय है।",
-        "expander": "👵 दादी के कुकिंग निर्देश",
-        "detected": "✨ पहचाने गए पारंपरिक 'अंदाज़' माप:",
-        "dish_label": "डिश:",
         "ready_status": "✅ निर्देश तैयार हैं! अब '📜 रेसिपी कार्ड और कुक-अलॉन्ग' टैब खोलें।",
     },
     "Hinglish": {
@@ -467,9 +394,6 @@ phase3_translations = {
         "need_video": "👆 Shuru karne ke liye upar cooking video upload karo ya 'Sample Kitchen Video' select karo.",
         "btn": "✨ Dadi ke Instructions Nikalo",
         "mic_note": "🔇 Preview audio muted hai — voice transcript abhi bhi active hai.",
-        "expander": "👵 Dadi ke Cooking Instructions",
-        "detected": "✨ Detected Traditional 'Andaaz' Measurements:",
-        "dish_label": "Dish:",
         "ready_status": "✅ Instructions tayyar hain! Ab upar '📜 Recipe Card & Cook-Along' tab kholo.",
     },
 }
@@ -483,7 +407,7 @@ SAMPLE_VIDEO_MAP = {
 
 
 # ==========================================
-# 4. SIDEBAR & MAIN HEADER
+# 4. SIDEBAR, LOGIN GATE & MAIN HEADER
 # ==========================================
 with st.sidebar:
     st.title("🍲 ANDAAZ SE")
@@ -498,6 +422,10 @@ with st.sidebar:
     t3 = phase3_translations[language]
 
     st.caption(t["sidebar_caption"])
+
+    if st.session_state.get("current_user"):
+        render_sidebar_user_badge(st.session_state["current_user"], language=language)
+
     st.divider()
 
     servings = st.slider(
@@ -514,13 +442,12 @@ with st.sidebar:
     st.divider()
     st.success(t["engine_ready"])
     st.caption(t["made_in_india"])
-    if st.session_state.get("current_user"):
-        render_sidebar_user_badge(st.session_state["current_user"], language=language)
 
-# Current dish aur mode sabhi tabs ke liye sync rakho
+# First Screen Login Gate (FIX 4)
 if not st.session_state.get("current_user"):
     render_login_screen(language=language)
     st.stop()
+
 if st.session_state.get("cooking_preferences"):
     current_dish = st.session_state["cooking_preferences"]["dish"]
     current_mode = st.session_state["cooking_preferences"]["mode"]
@@ -541,8 +468,9 @@ st.divider()
 tab1, tab2, tab3, tab4 = st.tabs(t["tabs"])
 active_dish = current_dish
 
+
 # ==========================================
-# TAB 1: CREATE RECIPE (Setup + Video Upload + Live Mic + 30s Transcribe)
+# TAB 1: CREATE RECIPE (Setup + Video Upload + Live Mic + 15s Chunks + Master Sync)
 # ==========================================
 with tab1:
     with st.container(border=True):
@@ -615,6 +543,10 @@ with tab1:
         st.session_state["transcript_ready"] = False
         st.session_state["transcript_data"] = None
         st.session_state["custom_grocery_items"] = []
+        if st.session_state.get("master_source") == "sample":
+            st.session_state["master_recipe_text"] = ""
+            st.session_state["master_recipe_box"] = ""
+            st.session_state["master_source"] = "none"
         st.rerun()
 
     if st.session_state.get("cooking_preferences"):
@@ -900,7 +832,46 @@ with tab1:
 
 
 # ==========================================
-# TAB 2: RECIPE CARD & COOK-ALONG (Dynamic Grams + Card + Voice/Timer + Vault)
+# MASTER DYNAMIC COMPUTATION (TAB 2, TAB 3, TAB 4 SAB YAHAN SE SYNC HONGE)
+# ==========================================
+master_text = st.session_state.get("master_recipe_text", "").strip()
+
+if master_text:
+    bedrock_result = build_dynamic_recipe(
+        transcript_text=master_text,
+        dish=current_dish,
+        language=language,
+        servings=servings,
+        fallback_fn=get_grams_from_bedrock,
+    )
+    active_dish = bedrock_result.get("detected_dish", current_dish)
+    scripts_3 = bedrock_result.get("scripts_3lang", {})
+    voice_3 = bedrock_result.get("voice_scripts_3lang", {})
+    en_instructions = scripts_3.get("English") or master_text
+    hi_instructions = scripts_3.get("Hindi") or master_text
+    hing_instructions = scripts_3.get("Hinglish") or master_text
+    voice_hi = voice_3.get("Hindi") or hi_instructions
+    voice_en = voice_3.get("English") or en_instructions
+    voice_script = voice_3.get(language) or hi_instructions
+else:
+    raw_fb = get_grams_from_bedrock("", dish=current_dish)
+    bedrock_result = scale_recipe_data(raw_fb, servings)
+    active_dish = current_dish
+    en_instructions = get_transcript(dish_name=current_dish, language="English")["text"]
+    hi_instructions = get_transcript(dish_name=current_dish, language="Hindi")["text"]
+    hing_instructions = get_transcript(dish_name=current_dish, language="Hinglish")["text"]
+    voice_hi = hi_instructions
+    voice_en = en_instructions
+    voice_script = en_instructions if language == "English" else hi_instructions
+
+recipe_instructions = (
+    en_instructions if language == "English"
+    else (hi_instructions if language == "Hindi" else hing_instructions)
+)
+
+
+# ==========================================
+# TAB 2: RECIPE CARD, 3-LANG INSTRUCTIONS, DECORATED BOOK & COOK-ALONG
 # ==========================================
 with tab2:
     st.markdown(
@@ -918,20 +889,7 @@ with tab2:
         unsafe_allow_html=True,
     )
 
-    active_transcript_text = (
-        st.session_state["transcript_data"]["text"]
-        if st.session_state.get("transcript_data")
-        else ""
-    )
-
-    raw_bedrock_result = build_dynamic_recipe(
-        transcript_text=active_transcript_text,
-        dish=current_dish,
-        language=language,
-        fallback_fn=get_grams_from_bedrock,
-    )
-    bedrock_result = scale_recipe_data(raw_bedrock_result, servings)
-    st.caption(ts["tab2"].format(s=servings))
+    st.caption(f"🍲 **{active_dish}**  |  {ts['tab2'].format(s=servings)}")
 
     m1, m2, m3 = st.columns(3)
     with m1:
@@ -941,17 +899,18 @@ with tab2:
     with m3:
         st.metric(t["time_lbl"], bedrock_result["cook_time"])
 
-    grams_table = [
-        {
-            t["col_dadi_said"]: row["andaaz"],
-            t["col_exact_grams"]: row["grams"],
-            t["col_calories"]: f"{row['calories']} kcal",
-        }
-        for row in bedrock_result["conversions"]
-    ]
-    st.table(grams_table)
+    if bedrock_result.get("conversions"):
+        grams_table = [
+            {
+                t["col_dadi_said"]: row["andaaz"],
+                t["col_exact_grams"]: row["grams"],
+                t["col_calories"]: f"{row['calories']} kcal",
+            }
+            for row in bedrock_result["conversions"]
+        ]
+        st.table(grams_table)
 
-    # Final Recipe Card Section
+    # Final Recipe Card Section (English + Hindi + Hinglish)
     st.divider()
     st.markdown(
         f"""
@@ -968,122 +927,109 @@ with tab2:
         unsafe_allow_html=True,
     )
 
-    if active_transcript_text:
-        recipe_instructions = active_transcript_text
-    else:
-        try:
-            recipe_instructions = get_transcript(
-                dish_name=current_dish, language=language, use_real_audio=False
-            )["text"]
-        except TypeError:
-            recipe_instructions = get_transcript(
-                dish_name=current_dish, language=language
-            )["text"]
-
     with st.container(border=True):
-        card_left, card_right = st.columns([1.2, 1], gap="large")
+        card_left, card_right = st.columns([1.3, 1], gap="large")
 
         with card_left:
-            st.subheader(f"🍲 {current_dish}")
+            st.subheader(f"🍲 {active_dish}")
             st.caption(
                 f"Mode: **{current_mode}**  |  🍽️ **{servings}**  |  "
                 f"🔥 **{bedrock_result['total_calories']} kcal**  |  "
                 f"💪 **{bedrock_result['protein']}**  |  ⏱️ **{bedrock_result['cook_time']}**"
             )
-            st.markdown(f"**{t['dadi_inst_lbl']}**")
+
+            st.markdown("**🇬🇧 English Instructions (Exact Grams):**")
             st.markdown(
                 f"""
                 <div style="
                     background-color: #FFF8F0;
                     border-left: 5px solid #8B4513;
-                    padding: 14px 16px;
+                    padding: 12px 14px;
                     border-radius: 8px;
                     color: #3E2723;
                     line-height: 1.6;
+                    margin-bottom: 12px;
                 ">
-                    {recipe_instructions}
+                    {en_instructions}
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+
+            st.markdown("**🇮🇳 हिंदी निर्देश (सटीक ग्राम):**")
+            st.markdown(
+                f"""
+                <div style="
+                    background-color: #FFF8F0;
+                    border-left: 5px solid #A0522D;
+                    padding: 12px 14px;
+                    border-radius: 8px;
+                    color: #3E2723;
+                    line-height: 1.6;
+                    margin-bottom: 10px;
+                ">
+                    {hi_instructions}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            with st.expander("🗣️ Hinglish Version (Exact Grams)", expanded=(language == "Hinglish")):
+                st.write(hing_instructions)
 
         with card_right:
             st.markdown(f"**{t['exact_ing_lbl']}**")
             for row in bedrock_result["conversions"]:
                 st.write(f"• **{row['andaaz']}** → `{row['grams']}` ({row['calories']} kcal)")
 
-    # Downloadable TXT content (scaled servings ke saath)
-    ingredients_txt = "\n".join(
-        f"- {row['andaaz']} -> {row['grams']} ({row['calories']} kcal)"
-        for row in bedrock_result["conversions"]
+    # Family Vault Save Button
+    vault_clicked = st.button(
+        t["vault_btn"],
+        type="primary",
+        use_container_width=True,
+        key="phase5_vault_btn",
     )
-    recipe_txt_content = (
-        f"ANDAAZ SE - FAMILY RECIPE CARD\n"
-        f"Tagline: {t['tagline']}\n"
-        f"==========================================\n"
-        f"Dish: {current_dish} ({servings} servings)\n"
-        f"Mode: {current_mode}\n"
-        f"Calories: {bedrock_result['total_calories']} kcal | Protein: {bedrock_result['protein']} | Time: {bedrock_result['cook_time']}\n\n"
-        f"EXACT INGREDIENTS:\n{ingredients_txt}\n\n"
-        f"INSTRUCTIONS:\n{recipe_instructions}\n"
-    )
-
-    btn_col1, btn_col2, btn_col3 = st.columns(3)
-
-    with btn_col1:
-        st.download_button(
-            label=t["download_btn"],
-            data=recipe_txt_content,
-            file_name=f"andaaz_se_{current_dish.lower().replace(' ', '_')}_{servings}servings.txt",
-            mime="text/plain",
-            use_container_width=True,
-            key="phase5_download_btn",
-        )
-
-    with btn_col2:
-        polly_clicked = st.button(
-            t["polly_btn"],
-            use_container_width=True,
-            key="phase5_polly_btn",
-        )
-
-    with btn_col3:
-        vault_clicked = st.button(
-            t["vault_btn"],
-            type="primary",
-            use_container_width=True,
-            key="phase5_vault_btn",
-        )
-
-    if polly_clicked:
-        polly_res = speak_recipe_polly(f"{current_dish}. {recipe_instructions}")
-        if polly_res["success"] and polly_res["audio_path"] and os.path.exists(polly_res["audio_path"]):
-            st.success(f"🔊 {polly_res['message']}")
-            st.audio(polly_res["audio_path"], format="audio/mp3")
-        else:
-            st.info(t["polly_fallback"])
 
     if vault_clicked:
         record = {
-            "dish": current_dish,
+            "dish": active_dish,
             "mode": current_mode,
             "servings": servings,
             "calories": bedrock_result["total_calories"],
             "protein": bedrock_result["protein"],
             "cook_time": bedrock_result["cook_time"],
             "ingredients": bedrock_result["conversions"],
-            "instructions": recipe_instructions,
+            "instructions": f"EN: {en_instructions}\n\nHI: {hi_instructions}",
             "saved_at": datetime.datetime.now().strftime("%d %b %Y, %I:%M %p"),
         }
         vault_res = save_to_family_vault(record)
         st.session_state["family_vault"].append(record)
         st.success(f"✅ {vault_res['message']}")
 
+    # Instant Decorated Recipe Book + 2-Page Designer PDF + Voice + WhatsApp Share
+    render_recipe_export_section(
+        dish_name=active_dish,
+        servings=servings,
+        mode=current_mode,
+        calories=bedrock_result["total_calories"],
+        protein=bedrock_result["protein"],
+        cook_time=bedrock_result["cook_time"],
+        conversions=bedrock_result["conversions"],
+        en_inst=en_instructions,
+        hi_inst=hi_instructions,
+        hing_inst=hing_instructions,
+        voice_hi=voice_hi,
+        voice_en=voice_en,
+        language=language,
+        is_master_recipe=bool(master_text),
+        user=st.session_state.get("current_user"),
+    )
+
     # Real Hindi + English Voice & Cook-Along Timer
     st.divider()
     render_cook_along_widget(
-        dish_name=current_dish,
-        instructions=recipe_instructions,
+        dish_name=active_dish,
+        instructions=voice_script,
         language=language,
     )
 
@@ -1112,7 +1058,7 @@ with tab2:
 # ==========================================
 with tab3:
     render_dynamic_grocery_tab(
-        current_dish=current_dish,
+        current_dish=active_dish,
         current_mode=current_mode,
         language=language,
         servings=servings,
@@ -1121,7 +1067,7 @@ with tab3:
 
 
 # ==========================================
-# TAB 4: ASK DADI (SUBSTITUTION HELPER) & FAMILY COMMUNITY
+# TAB 4: ASK DADI (INTENT-BASED HELPER) & FAMILY COMMUNITY
 # ==========================================
 with tab4:
     dadi_ui = get_dadi_ui(language)
@@ -1147,7 +1093,13 @@ with tab4:
     for i in range(min(3, len(q_list))):
         with row1_cols[i]:
             if st.button(q_list[i], key=f"dadi_quick_{i}", use_container_width=True):
-                reply = get_dadi_reply(q_list[i], dish=current_dish, language=language)
+                reply = get_dadi_reply(
+                    q_list[i],
+                    dish=active_dish,
+                    language=language,
+                    recipe_data=bedrock_result,
+                    servings=servings,
+                )
                 st.session_state["dadi_chat"].insert(0, {"q": q_list[i], "a": reply})
 
     if len(q_list) > 3:
@@ -1155,14 +1107,26 @@ with tab4:
         for idx_offset, i in enumerate(range(3, len(q_list))):
             with row2_cols[idx_offset]:
                 if st.button(q_list[i], key=f"dadi_quick_{i}", use_container_width=True):
-                    reply = get_dadi_reply(q_list[i], dish=current_dish, language=language)
+                    reply = get_dadi_reply(
+                        q_list[i],
+                        dish=active_dish,
+                        language=language,
+                        recipe_data=bedrock_result,
+                        servings=servings,
+                    )
                     st.session_state["dadi_chat"].insert(0, {"q": q_list[i], "a": reply})
 
     with st.form("dadi_chat_form", clear_on_submit=True):
         user_q = st.text_input(dadi_ui["input_label"], placeholder=dadi_ui["input_ph"])
         ask_submitted = st.form_submit_button(dadi_ui["ask_btn"], type="primary")
         if ask_submitted and user_q.strip():
-            reply = get_dadi_reply(user_q.strip(), dish=current_dish, language=language)
+            reply = get_dadi_reply(
+                user_q.strip(),
+                dish=active_dish,
+                language=language,
+                recipe_data=bedrock_result,
+                servings=servings,
+            )
             st.session_state["dadi_chat"].insert(0, {"q": user_q.strip(), "a": reply})
 
     if st.session_state["dadi_chat"]:
@@ -1187,7 +1151,7 @@ with tab4:
             st.session_state["dadi_chat"] = []
             st.rerun()
 
-  # --- Family Profile Card & Real Community Feed ---
+    # --- Family Profile Card & Real Community Feed ---
     st.divider()
     curr_user = st.session_state["current_user"]
     u_recipes, u_rating = get_user_community_stats(curr_user["user_id"])
