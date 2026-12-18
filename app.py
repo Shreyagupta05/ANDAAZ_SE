@@ -28,6 +28,27 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+# Vertical video ko compact (360px) aur center me rakhne ka CSS
+st.markdown("""
+<style>
+/* Video ke container ko beech me laane ke liye */
+[data-testid="stVideo"] {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* Video ki height max 360px fix aur corners round karne ke liye */
+[data-testid="stVideo"] video, video {
+    max-height: 360px !important;
+    width: auto !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+</style>
+""", unsafe_allow_html=True)
 
 # Deploy button + 3-dot menu chhupane ke liye
 st.markdown(
