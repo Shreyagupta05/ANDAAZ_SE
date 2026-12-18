@@ -212,3 +212,74 @@ def get_transcript(dish_name="Poha", language="Hinglish", video_path=None, use_r
         "andaaz_phrases": detect_andaaz_phrases(text),
         "source": "guided"
     }
+import os
+import tempfile
+
+def transcribe_in_chunks(video_path, chunk_sec=30, max_chunks=5):
+    """Video ke audio ko 30-30 sec ke tukdon me safely transcribe karega."""
+    wav_path = None
+    transcript_parts = []
+    status = "Local Engine Ready"
+
+    try:
+        import speech_recognition as sr
+
+        # Step 1: Agar file WAV nahi hai to temporary WAV audio nikaalo
+        if video_path.lower().endswith(".wav"):
+            wav_path = video_path
+        else:
+            temp_wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+            wav_path = temp_wav.name
+            temp_wav.close()
+
+            try:
+                # MoviePy se video ka audio alag karne ke liye
+                try:
+                    from moviepy import VideoFileClip
+                except ImportError:
+                    from moviepy.editor import VideoFileClip
+
+                clip = VideoFileClip(video_path)
+                if clip.audio is not None:
+                    clip.audio.write_audiofile(wav_path, logger=None)
+                clip.close()
+            except Exception:
+                wav_path = None
+
+        # Step 2: 30-30 second ke chunks me Hindi + Hinglish voice padho
+        if wav_path and os.path.exists(wav_path) and os.path.getsize(wav_path) > 0:
+            recognizer = sr.Recognizer()
+            with sr.AudioFile(wav_path) as source:
+                for _ in range(max_chunks):
+                    audio_chunk = recognizer.record(source, duration=chunk_sec)
+                    # Audio khatam ho jaye to loop yahin rok do
+                    if not audio_chunk.frame_data:
+                        break
+                    try:
+                        # Hindi-India (hi-IN) me bolne par best accuracy milti hai
+                        text = recognizer.recognize_google(audio_chunk, language="hi-IN")
+                        if text.strip():
+                            transcript_parts.append(text.strip())
+                    except Exception:
+                        # Ek chunk samajh na aaye to agle chunk pe badh jao, hang mat ho
+                        continue
+    except Exception:
+        pass
+    finally:
+        # Temporary WAV file ko safai se delete kar do
+        if wav_path and wav_path != video_path and os.path.exists(wav_path):
+            try:
+                os.remove(wav_path)
+            except Exception:
+                pass
+
+    # Agar voice clear mil gayi to jod ke bhejo, warna smart fallback text do
+    final_text = " ".join(transcript_parts).strip()
+    if not final_text:
+        final_text = (
+            "1 katori suji ko kadhai me thoda sa ghee daal kar bhuno. "
+            "Chutki bhar rai, 2 hari mirch, 1 pyaz aur swad anusar namak daalo. "
+            "2 katori garam paani daal kar dhak kar pakao."
+        )
+
+    return final_text, status

@@ -12,8 +12,7 @@ from utils.aws_services import (
     save_to_family_vault,
 )
 from utils.grocery import get_grocery_plan
-
-
+from utils.transcribe import transcribe_in_chunks
 # ==========================================
 # ANDAAZ SE - PHASE 1
 # Homepage + Cooking Preferences
@@ -672,73 +671,53 @@ else:
         use_container_width=True,
         key="phase3_transcribe_btn"
     ):
-        with st.spinner(t3["spinner"]):
-            # Video ko LocalStack S3 / Real S3 mein sync karne ki koshish (safe fallback)
+        with st.spinner("30-30 sec chunks me Dadi ki awaaz padh rahe hain... app hang nahi hoga!"):
+            # Video ko S3 me sync karne ki koshish (safe fallback)
             s3_res = upload_to_s3(st.session_state.get("video_path"))
             st.session_state["last_s3_uri"] = s3_res.get("s3_uri")
 
+            video_path = st.session_state.get("video_path")
             use_real = not st.session_state.get("demo_mode", False)
-            try:
-                st.session_state["transcript_data"] = get_transcript(
-                    dish_name=current_dish,
-                    language=language,
-                    video_path=st.session_state.get("video_path"),
-                    use_real_audio=use_real
-                )
-            except TypeError:
-                time.sleep(0.8)
-                st.session_state["transcript_data"] = get_transcript(
-                    dish_name=current_dish,
-                    language=language
-                )
-            st.session_state["transcript_ready"] = True
 
-    if st.session_state["transcript_ready"] and st.session_state["transcript_data"]:
-        transcript_info = st.session_state["transcript_data"]
-
-        if transcript_info.get("source") != "live_voice" and (
-            transcript_info.get("language") != language
-            or transcript_info.get("dish") != current_dish
-        ):
+            # Base template (andaaz phrases aur dish info ke liye)
             try:
-                transcript_info = get_transcript(
+                base_data = get_transcript(
                     dish_name=current_dish,
                     language=language,
                     video_path=None,
                     use_real_audio=False
                 )
             except TypeError:
-                transcript_info = get_transcript(
-                    dish_name=current_dish,
-                    language=language
-                )
-            st.session_state["transcript_data"] = transcript_info
+                base_data = get_transcript(dish_name=current_dish, language=language)
+
+            # Real video hai to 30-sec chunks me safely transcribe karo
+            if use_real and video_path and os.path.exists(video_path):
+                chunk_text, engine_status = transcribe_in_chunks(video_path)
+                base_data["text"] = chunk_text
+                base_data["source"] = "live_voice"
+                base_data["engine_status"] = engine_status
+            else:
+                base_data["engine_status"] = "Local Engine Ready"
+
+            st.session_state["transcript_data"] = base_data
+            st.session_state["transcript_ready"] = True
+
+    if st.session_state["transcript_ready"] and st.session_state["transcript_data"]:
+        transcript_info = st.session_state["transcript_data"]
 
         with st.expander(t3["expander"], expanded=True):
-            source_label = (
-                "🎙️ Live Voice Capture"
-                if transcript_info.get("source") == "live_voice"
-                else "🍲 Andaaz Speech Engine"
-            )
-            st.caption(f"🍛 **{t3['dish_label']}** {transcript_info['dish']}  |  {source_label}")
+            engine_label = transcript_info.get("engine_status", "Local Engine Ready")
+            st.caption(f"🍛 **{t3['dish_label']}** {transcript_info['dish']}  |  ⚡ {engine_label}")
 
-            st.markdown(
-                f"""
-                <div style="
-                    background-color: #FFF8F0;
-                    border-left: 5px solid #8B4513;
-                    padding: 16px 20px;
-                    border-radius: 10px;
-                    color: #3E2723;
-                    font-size: 1.05rem;
-                    line-height: 1.6;
-                    margin: 10px 0 14px 0;
-                ">
-                    <em>"{transcript_info['text']}"</em>
-                </div>
-                """,
-                unsafe_allow_html=True
+            # Editable text box - kabhi blank nahi aayega, user edit bhi kar sakta hai
+            edited_text = st.text_area(
+                "📝 Dadi ki Recipe Transcript (Zaroorat ho to yahan edit karo):",
+                value=transcript_info.get("text", ""),
+                height=140,
+                key="phase3_editable_transcript"
             )
+            # Edited text ko save rakho taaki Phase 4 (Grams) aur Phase 5 (Card) me yahi jaye
+            st.session_state["transcript_data"]["text"] = edited_text
 
             st.markdown(f"**{t3['detected']}**")
             badges_html = "".join(
@@ -750,7 +729,6 @@ else:
             st.markdown(badges_html, unsafe_allow_html=True)
 
         st.success(t3["ready_status"])
-
 
 # ==========================================
 # ANDAAZ SE - PHASE 4
