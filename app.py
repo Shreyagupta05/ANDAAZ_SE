@@ -2,6 +2,7 @@ import os
 import datetime
 import streamlit as st
 from utils.transcribe import get_transcript, transcribe_in_chunks
+from utils.transcribe import get_transcript, transcribe_in_chunks, transcribe_live_mic
 from utils.aws_services import (
     get_grams_from_bedrock,
     speak_recipe_polly,
@@ -548,6 +549,79 @@ with tab1:
 
     if st.session_state["video_uploaded"]:
         st.caption(t2["ready_status"])
+        # --- FEATURE 1: Live Mic Recorder (10 sec Hindi bolo -> Grams nikle) ---
+    st.divider()
+    st.markdown(
+        """
+        <div style="
+            background-color: #FFF8F0;
+            border-left: 6px solid #8B4513;
+            padding: 12px 18px;
+            border-radius: 10px;
+            margin-bottom: 12px;
+        ">
+            <h2 style="margin: 0; color: #8B4513;">🎤 Live Mic: 10 Sec Hindi Bolo → Exact Grams</h2>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if hasattr(st, "audio_input"):
+        # Mic se seedha Dadi ki awaaz record karo
+        mic_audio = st.audio_input(
+            "🎙️ Mic par click karo aur Hindi me recipe bolo (jaise: '1 katori suji me thoda ghee daalo'):",
+            key="live_mic_recorder",
+        )
+
+        if mic_audio is not None:
+            if st.button(
+                "✨ Live Awaaz se Exact Grams Nikalo",
+                type="primary",
+                use_container_width=True,
+                key="btn_live_mic_grams",
+            ):
+                with st.spinner("Dadi ki live awaaz samajh rahe hain..."):
+                    live_text, mic_status = transcribe_live_mic(mic_audio.getvalue())
+
+                    # Base template le kar live text save karo
+                    try:
+                        mic_data = get_transcript(
+                            dish_name=current_dish,
+                            language=language,
+                            video_path=None,
+                            use_real_audio=False,
+                        )
+                    except TypeError:
+                        mic_data = get_transcript(dish_name=current_dish, language=language)
+
+                    mic_data["text"] = live_text
+                    mic_data["source"] = "live_voice"
+                    mic_data["engine_status"] = mic_status
+
+                    st.session_state["transcript_data"] = mic_data
+                    st.session_state["transcript_ready"] = True
+                    st.session_state["live_mic_text"] = live_text
+                    st.success(f"✅ Live voice capture ho gayi! (⚡ {mic_status})")
+
+        # Agar live mic se text aa gaya hai to yahin quick preview + grams dikhao
+        if st.session_state.get("live_mic_text"):
+            edited_mic_text = st.text_area(
+                "📝 Aapne Ye Bola (Zaroorat ho to edit karo):",
+                value=st.session_state["live_mic_text"],
+                height=100,
+                key="live_mic_edit_box",
+            )
+            st.session_state["live_mic_text"] = edited_mic_text
+            if st.session_state.get("transcript_data"):
+                st.session_state["transcript_data"]["text"] = edited_mic_text
+
+            # Live grams preview yahin dikha do (Tab 2 me bhi auto update ho gaya hai!)
+            quick_grams = get_grams_from_bedrock(edited_mic_text, dish=current_dish)
+            st.markdown("**⚖️ Instant Grams Preview (Poora Card Tab 2 me tayyar hai):**")
+            for row in quick_grams["conversions"]:
+                st.write(f"• **{row['andaaz']}** → `{row['grams']}` ({row['calories']} kcal)")
+    else:
+        st.info("🎙️ Live Mic ke liye terminal me `pip install --upgrade streamlit` chalao.")
 
     # --- PHASE 3: 30-Sec Chunk Transcribe + Editable Box ---
     st.divider()
