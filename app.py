@@ -1,6 +1,8 @@
 import os
 import datetime
 import streamlit as st
+# Real Hindi + English Voice aur Cook-Along Timer ke liye
+from utils.cook_along import render_cook_along_widget
 # Servings ke hisaab se grams, calories aur grocery scale karne ke liye
 from utils.scaler import scale_recipe_data, scale_grocery_plan
 from utils.transcribe import get_transcript, transcribe_in_chunks, transcribe_live_mic
@@ -903,7 +905,13 @@ with tab2:
             st.audio(polly_res["audio_path"], format="audio/mp3")
         else:
             st.info("🔊 Local Engine Ready! (Hindi voice engine active hote hi Dadi ki awaaz play hogi.)")
-
+    # --- FEATURE 3: Real Hindi + English Voice & Cook-Along Timer ---
+    st.divider()
+    render_cook_along_widget(
+        dish_name=current_dish,
+        instructions=recipe_instructions,
+        language=language,
+    )
     # Family Vault me save karo
     if vault_clicked:
         record = {
