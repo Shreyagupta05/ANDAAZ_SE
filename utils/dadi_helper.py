@@ -1,152 +1,354 @@
+import re
+
+
+# ==========================================
+# 1. 3-LANGUAGE CHATBOT UI TEXT & QUICK BUTTONS
+# ==========================================
+DADI_UI = {
+    "English": {
+        "header": "👵 Ask Dadi — Smart Kitchen & Hostel Helper",
+        "subtitle": "Ask about substitutions (cooker, ghee, sugar, induction, mixer) or live calories, time & steps!",
+        "quick_label": "⚡ Quick Questions for Dadi:",
+        "quick_questions": [
+            "No kadhai, can I use cooker?",
+            "No ghee, what to use?",
+            "How to make it low sugar?",
+            "No gas, can I cook on induction?",
+            "How many calories & time?",
+            "Tell me the cooking steps",
+        ],
+        "input_label": "💬 Ask Dadi anything (English / Hindi / Hinglish):",
+        "input_ph": "e.g. kadhai nahi hai, cooker me banau? ya calories kitni hai?",
+        "ask_btn": "👵 Ask Dadi",
+        "you_prefix": "🙋 You:",
+        "dadi_prefix": "👵 Dadi:",
+        "clear_btn": "🗑️ Clear Chat",
+    },
+    "Hindi": {
+        "header": "👵 दादी से पूछें — स्मार्ट किचन और हॉस्टल हेल्पर",
+        "subtitle": "कड़ाही, घी, चीनी, इंडक्शन, मिक्सी के विकल्प या अपनी डिश की कैलोरी, समय और स्टेप्स पूछें!",
+        "quick_label": "⚡ दादी से झटपट सवाल पूछें:",
+        "quick_questions": [
+            "कड़ाही नहीं है, कुकर में बनाऊं?",
+            "घी नहीं है, क्या डालूं?",
+            "चीनी कम या गुड़ में कैसे बनाएं?",
+            "गैस नहीं है, इंडक्शन पर बनेगा?",
+            "कैलोरी और समय कितना लगेगा?",
+            "बनाने के स्टेप्स बताओ",
+        ],
+        "input_label": "💬 दादी से कुछ भी पूछें (हिंदी / Hinglish / English):",
+        "input_ph": "जैसे: कड़ाही नहीं है कुकर में बनाऊं? या कैलोरी कितनी है?",
+        "ask_btn": "👵 दादी से पूछें",
+        "you_prefix": "🙋 आप:",
+        "dadi_prefix": "👵 दादी:",
+        "clear_btn": "🗑️ चैट साफ करें",
+    },
+    "Hinglish": {
+        "header": "👵 Ask Dadi — Smart Kitchen & Hostel Helper",
+        "subtitle": "Kadhai, ghee, cheeni, induction, mixer ka jugad ya current dish ki calories, time & steps pucho!",
+        "quick_label": "⚡ Dadi se Jhatpat Pucho:",
+        "quick_questions": [
+            "Kadhai nahi hai, cooker me banau?",
+            "Ghee nahi hai, oil/butter chalega?",
+            "Cheeni kam ya gud me kaise banau?",
+            "Gas nahi hai, induction pe banega?",
+            "Calories aur time kitna lagega?",
+            "Recipe ke steps batao",
+        ],
+        "input_label": "💬 Dadi se kuch bhi pucho (Hinglish / Hindi / English):",
+        "input_ph": "e.g. bina kadhai ke kaise banau? ya mixer nahi hai kya karu?",
+        "ask_btn": "👵 Dadi se Pucho",
+        "you_prefix": "🙋 Aap:",
+        "dadi_prefix": "👵 Dadi:",
+        "clear_btn": "🗑️ Clear Chat",
+    },
+}
+
+
+# ==========================================
+# 2. INTENT KEYWORD GROUPS (HINGLISH + HINDI + ENGLISH)
+# ==========================================
+INTENT_GROUPS = {
+    "kadhai_cooker": [
+        "kadhai", "kadai", "kadhai nahi", "cooker", "cooker me", "pressure cooker",
+        "bina kadhai", "kadhai ke bina", "no kadhai", "pan me", "patila", "bhagona",
+        "कड़ाही", "कढ़ाई", "कुकर", "बिना कड़ाही", "प्रेशर कुकर",
+    ],
+    "ghee_sub": [
+        "ghee", "ghee nahi", "ghee ke bina", "bina ghee", "no ghee", "butter",
+        "makkhan", "oil se", "tel se", "refined", "without ghee",
+        "घी", "घी नहीं", "मक्खन", "तेल से", "बिना घी",
+    ],
+    "cheeni_sub": [
+        "cheeni", "chini", "cheeni kam", "sugar", "sugar kam", "low sugar", "no sugar",
+        "diabetes", "diabetic", "gud", "gur", "jaggery", "meetha kam", "shakkar",
+        "चीनी", "चीनी कम", "शक्कर", "गुड़", "शुगर", "डायबिटीज", "मीठा कम",
+    ],
+    "gas_induction": [
+        "gas", "gas nahi", "no gas", "induction", "induction pe", "induction par",
+        "kettle", "electric kettle", "hostel", "heater", "microwave", "bina gas",
+        "गैस", "गैस नहीं", "इंडक्शन", "केतली", "हॉस्टल", "माइक्रोवेव",
+    ],
+    "mixer_sub": [
+        "mixer", "mixie", "mixi", "grinder", "bina mixer", "no mixer", "mixer nahi",
+        "peesna", "paste", "blend", "grate", "kaddukas",
+        "मिक्सर", "मिक्सी", "ग्राइंडर", "बिना मिक्सी", "पीसना",
+    ],
+    "milk_khoya": [
+        "khoya", "mawa", "mava", "khoya nahi", "no khoya", "bina khoya",
+        "doodh nahi", "no milk", "milk powder", "malai",
+        "खोया", "मावा", "खोया नहीं", "बिना खोया", "मिल्क पाउडर",
+    ],
+    "calories_info": [
+        "calorie", "calories", "kcal", "calories kitni", "kitni calorie",
+        "protein", "nutrition", "healthy", "weight", "diet", "fat",
+        "कैलोरी", "कैलोरी कितनी", "प्रोटीन", "पोषण", "हेल्दी",
+    ],
+    "time_info": [
+        "time", "kitna time", "time lagega", "kitni der", "minutes", "mins",
+        "how long", "cook time", "jaldi", "samay",
+        "समय", "टाइम", "कितना समय", "कितनी देर",
+    ],
+    "steps_info": [
+        "step", "steps", "steps batao", "kaise banaye", "kaise banau", "kaise banaen",
+        "tarika", "vidhi", "method", "process", "how to make", "how to cook",
+        "स्टेप", "स्टेप्स", "कैसे बनाएं", "कैसे बनाऊं", "विधि", "तरीका",
+    ],
+    "ingredients_info": [
+        "ingredient", "ingredients", "samagri", "saman", "kya kya lagega",
+        "kitna gram", "grams", "quantity", "list batao",
+        "सामग्री", "सामान", "क्या क्या लगेगा", "ग्राम",
+    ],
+}
+
+
 def get_dadi_ui(language="Hinglish"):
-    """3 Languages (English, Hindi, Hinglish) me Dadi Helper ke UI labels."""
-    ui_map = {
-        "English": {
-            "header": "👵 Ask Dadi: Smart Ingredient Substitutions",
-            "subtitle": "Missing an ingredient in your hostel or kitchen? Ask Dadi for an instant home hack!",
-            "quick_label": "⚡ Quick Kitchen Questions:",
-            "quick_questions": [
-                "No ghee available",
-                "No curd (dahi)",
-                "Too much salt!",
-                "No onion or garlic",
-                "Cooking in a hostel kettle",
-            ],
-            "input_label": "💬 Ask Dadi anything about your recipe:",
-            "input_ph": "e.g. No mawa for halwa, or no tomatoes...",
-            "ask_btn": "✨ Ask Dadi",
-            "clear_btn": "🧹 Clear Chat",
-            "dadi_prefix": "👵 Dadi says:",
-            "you_prefix": "🧑‍🍳 You asked:",
+    """Selected language ke hisaab se chatbot UI labels return karega."""
+    return DADI_UI.get(language, DADI_UI["Hinglish"])
+
+
+def _detect_intent(question):
+    """Exact match ke bajay keyword-group scoring se user ka asli intent pehchanega."""
+    q = re.sub(r"[?!.,।]+", " ", str(question or "").lower()).strip()
+    if not q:
+        return "general"
+
+    best_intent = "general"
+    best_score = 0
+
+    for intent_name, keywords in INTENT_GROUPS.items():
+        score = 0
+        for kw in keywords:
+            if kw in q:
+                # Multi-word phrases (jaise 'kadhai nahi', 'cheeni kam') ko zyada weight do
+                score += 2 if " " in kw else 1
+        if score > best_score:
+            best_score = score
+            best_intent = intent_name
+
+    return best_intent
+
+
+def get_dadi_reply(question, dish="Home Recipe", language="Hinglish", recipe_data=None, servings=1):
+    """
+    Intent-based Dadi Chatbot (3 Languages):
+    - Substitutions: kadhai/cooker, ghee/oil, cheeni/gud, gas/induction, mixer, khoya
+    - Live Dish Data: calories, cook_time, numbered steps, exact grams
+    """
+    lang = language if language in ("English", "Hindi", "Hinglish") else "Hinglish"
+    intent = _detect_intent(question)
+    rdata = recipe_data or {}
+
+    active_dish = rdata.get("detected_dish") or dish or "Home Recipe"
+    total_cal = rdata.get("total_calories", 0)
+    protein = rdata.get("protein", "—")
+    cook_time = rdata.get("cook_time", "20 mins")
+    conversions = rdata.get("conversions", [])
+    steps_list = (rdata.get("steps_3lang") or {}).get(lang, [])
+
+    # --- 1. DYNAMIC LIVE DISH INTENTS (CALORIES, TIME, STEPS, INGREDIENTS) ---
+    if intent == "calories_info":
+        per_serv = round(total_cal / max(1, int(servings))) if total_cal else 0
+        if lang == "English":
+            return (
+                f"Beta, {active_dish} ({servings} serving) has approx **{total_cal} kcal** (~{per_serv} kcal/serving) and **{protein} protein**.\n"
+                f"💡 Dadi's Hack: Use 1 tsp less ghee/oil and swap extra sugar with jaggery or dates to keep it lighter!"
+            )
+        if lang == "Hindi":
+            return (
+                f"बेटा, तुम्हारी {active_dish} ({servings} सर्विंग) में लगभग **{total_cal} कैलोरी** (~{per_serv} प्रति सर्विंग) और **{protein} प्रोटीन** है।\n"
+                f"💡 दादी का नुस्खा: 1 चम्मच घी/तेल कम रखो और ज़्यादा मिठास के लिए गुड़ या खजूर डालो, स्वाद भी रहेगा और हल्का भी!"
+            )
+        return (
+            f"Beta, tumhari {active_dish} ({servings} serving) me approx **{total_cal} kcal** (~{per_serv} kcal/serving) aur **{protein} protein** hai.\n"
+            f"💡 Dadi ka Hack: 1 chammach ghee/oil kam rakho aur sugar ki jagah thoda gud daalo — swaad wahi, calories kam!"
+        )
+
+    if intent == "time_info":
+        if lang == "English":
+            return (
+                f"Beta, {active_dish} usually takes around **{cook_time}** on medium-low flame.\n"
+                f"💡 Dadi's Hack: Use warm water/milk and cover the lid for the first 5 minutes to cut cooking time almost in half!"
+            )
+        if lang == "Hindi":
+            return (
+                f"बेटा, {active_dish} बनने में धीमी-मध्यम आंच पर लगभग **{cook_time}** लगेंगे।\n"
+                f"💡 दादी का नुस्खा: गुनगुना पानी/दूध इस्तेमाल करो और शुरू के 5 मिनट ढक्कन ढक कर पकाओ, समय आधा बचेगा!"
+            )
+        return (
+            f"Beta, {active_dish} banne me medium-low aanch par lagbhag **{cook_time}** lagenge.\n"
+            f"💡 Dadi ka Hack: Gunguna paani/doodh use karo aur shuru ke 5 minute dhak kar pakao, aadhe time me taiyaar ho jayega!"
+        )
+
+    if intent == "steps_info":
+        if steps_list:
+            short_steps = " → ".join(f"{i}. {s}" for i, s in enumerate(steps_list[:4], start=1))
+        else:
+            short_steps = {
+                "English": f"1. Prep ingredients for {active_dish} → 2. Sauté base on low flame → 3. Add spices/liquid & simmer till done.",
+                "Hindi": f"1. {active_dish} की सामग्री काटकर तैयार करो → 2. धीमी आंच पर हल्का भूनो → 3. मसाले/दूध डालकर पकने तक चलाओ।",
+                "Hinglish": f"1. {active_dish} ka saman ready karo → 2. Dheemi aanch par halka bhuno → 3. Masale/liquid daal kar pakne tak chalao.",
+            }[lang]
+
+        if lang == "English":
+            return (
+                f"Here are the quick steps for **{active_dish}**: {short_steps}\n"
+                f"💡 Dadi's Hack: Keep the flame low while roasting so nothing sticks to the bottom!"
+            )
+        if lang == "Hindi":
+            return (
+                f"**{active_dish}** बनाने के आसान स्टेप्स: {short_steps}\n"
+                f"💡 दादी का नुस्खा: भूनते समय आंच हमेशा धीमी रखो ताकि कड़ाही में नीचे चिपके नहीं!"
+            )
+        return (
+            f"**{active_dish}** ke easy steps ye rahe beta: {short_steps}\n"
+            f"💡 Dadi ka Hack: Bhunte waqt aanch dheemi rakhna taaki bartan ke neeche bilkul na lage!"
+        )
+
+    if intent == "ingredients_info":
+        if conversions:
+            ing_preview = ", ".join(f"{c['andaaz']} ({c['grams']})" for c in conversions[:6])
+        else:
+            ing_preview = "Check Tab 2 for the full exact-gram table."
+        if lang == "English":
+            return (
+                f"For **{active_dish}** ({servings} servings), you need: {ing_preview}.\n"
+                f"💡 Dadi's Hack: Keep all bowls measured on the counter before turning on the stove!"
+            )
+        if lang == "Hindi":
+            return (
+                f"**{active_dish}** ({servings} सर्विंग) के लिए सटीक सामग्री: {ing_preview}।\n"
+                f"💡 दादी का नुस्खा: गैस जलाने से पहले सारी सामग्री नापकर पास रख लो, खाना कभी जलेगा नहीं!"
+            )
+        return (
+            f"**{active_dish}** ({servings} servings) ke liye exact saman: {ing_preview}.\n"
+            f"💡 Dadi ka Hack: Gas jalane se pehle saari katoriyan naap kar paas rakh lo, cooking ekdum smooth hogi!"
+        )
+
+    # --- 2. SUBSTITUTION & HOSTEL JUGAD INTENTS (2 LINES + HACK) ---
+    replies = {
+        "kadhai_cooker": {
+            "English": (
+                f"Arre beta, no kadhai? Make **{active_dish}** easily in a **pressure cooker** or heavy-bottom saucepan!\n"
+                "💡 Dadi's Hack: Cook open without the whistle for sautéing, or give 1–2 low-flame whistles to soften veggies/carrots fast."
+            ),
+            "Hindi": (
+                f"अरे बेटा, कड़ाही नहीं है तो कोई बात नहीं — **{active_dish}** प्रेशर कुकर या मोटे तले के पतीले में आराम से बन जाएगा!\n"
+                "💡 दादी का नुस्खा: भूनते समय कुकर बिना सीटी के खुला रखो, और गाजर/सब्ज़ी जल्दी गलानी हो तो धीमी आंच पर 2 सीटी लगा दो।"
+            ),
+            "Hinglish": (
+                f"Arre beta, kadhai nahi hai to tension mat lo — **{active_dish}** pressure cooker ya moti patili me mast ban jayega!\n"
+                "💡 Dadi ka Hack: Bhunte waqt bina seeti ke khula chalao, aur jaldi galane ke liye low flame par 2 seeti laga do."
+            ),
         },
-        "Hindi": {
-            "header": "👵 दादी से पूछें: स्मार्ट किचन विकल्प",
-            "subtitle": "हॉस्टल या किचन में कोई सामान नहीं है? दादी से तुरंत आसान उपाय पूछें!",
-            "quick_label": "⚡ आम किचन सवाल:",
-            "quick_questions": [
-                "घी नहीं है तो क्या डालें?",
-                "दही नहीं है",
-                "नमक ज़्यादा हो गया!",
-                "प्याज़-लहसुन नहीं डालना",
-                "हॉस्टल केतली में कैसे बनाएं?",
-            ],
-            "input_label": "💬 दादी से अपना सवाल पूछें:",
-            "input_ph": "जैसे: खोया नहीं है, या टमाटर खत्म हो गए...",
-            "ask_btn": "✨ दादी से पूछें",
-            "clear_btn": "🧹 चैट साफ करें",
-            "dadi_prefix": "👵 दादी की सलाह:",
-            "you_prefix": "🧑‍🍳 आपका सवाल:",
+        "ghee_sub": {
+            "English": (
+                f"No worries beta! Without ghee, you can make **{active_dish}** with **unsalted butter, neutral oil, or 2 tbsp fresh malai**.\n"
+                "💡 Dadi's Hack: For sweets, stir in 2 spoons of fresh malai at the end — it gives the exact rich aroma of desi ghee!"
+            ),
+            "Hindi": (
+                f"कोई बात नहीं बेटा! बिना घी के **{active_dish}** में **मक्खन, रिफाइंड तेल या 2 चम्मच ताज़ा मलाई** इस्तेमाल कर लो।\n"
+                "💡 दादी का नुस्खा: मीठी डिश में आखिरी में 2 चम्मच मलाई डाल दो — बिल्कुल देसी घी जैसी खुशबू और स्वाद आ जाएगा!"
+            ),
+            "Hinglish": (
+                f"Koi baat nahi beta! Bina ghee ke **{active_dish}** me **butter, refined oil ya 2 chammach fresh malai** daal sakte ho.\n"
+                "💡 Dadi ka Hack: Halwa/meethe me aakhir me 2 chammach malai mila do — bilkul desi ghee jaisa rich swaad aayega!"
+            ),
         },
-        "Hinglish": {
-            "header": "👵 Dadi se Pucho: Smart Ingredient Substitutions",
-            "subtitle": "Hostel ya kitchen me koi saman khatam ho gaya? Dadi se turant desi hack pucho!",
-            "quick_label": "⚡ Quick Kitchen Sawaal:",
-            "quick_questions": [
-                "Ghee nahi hai",
-                "Dahi nahi hai",
-                "Namak zyada ho gaya!",
-                "Pyaz-lahsun nahi dalna",
-                "Hostel kettle me kaise banayein?",
-            ],
-            "input_label": "💬 Dadi se koi bhi kitchen sawaal pucho:",
-            "input_ph": "e.g. Halwe ke liye khoya nahi hai, ya tamatar nahi hai...",
-            "ask_btn": "✨ Dadi se Pucho",
-            "clear_btn": "🧹 Chat Clear Karo",
-            "dadi_prefix": "👵 Dadi ka Jawaab:",
-            "you_prefix": "🧑‍🍳 Tumne Pucha:",
+        "cheeni_sub": {
+            "English": (
+                f"Good thinking beta! For low-sugar or diabetic-friendly **{active_dish}**, swap white sugar with **jaggery (gud), dates paste, or half the sugar**.\n"
+                "💡 Dadi's Hack: Always turn OFF the flame before adding jaggery to milk dishes so the milk never curdles!"
+            ),
+            "Hindi": (
+                f"शाबाश बेटा! कम चीनी या डायबिटीज़ के लिए **{active_dish}** में सफेद चीनी की जगह **गुड़, खजूर पेस्ट या आधी चीनी** डालो।\n"
+                "💡 दादी का नुस्खा: दूध वाली डिश में गैस बंद करने के बाद ही गुड़ मिलाना, वरना दूध फट सकता है!"
+            ),
+            "Hinglish": (
+                f"Bahut badhiya beta! Sugar kam rakhne ke liye **{active_dish}** me cheeni ki jagah **gud (jaggery) ya khajoor paste** use karo.\n"
+                "💡 Dadi ka Hack: Doodh wali dish me gas band karke hi gud milana, warna doodh phat sakta hai!"
+            ),
+        },
+        "gas_induction": {
+            "English": (
+                f"Hostel life hai beta, sab chalta hai! **{active_dish}** cooks great on an **induction (600–800W)** or electric kettle.\n"
+                "💡 Dadi's Hack: Keep induction on low wattage and stir every 2 minutes because induction heats the center very fast!"
+            ),
+            "Hindi": (
+                f"हॉस्टल लाइफ है बेटा, सब हो जाता है! **{active_dish}** **इंडक्शन (600–800W)** या इलेक्ट्रिक केतली में बढ़िया बनेगा।\n"
+                "💡 दादी का नुस्खा: इंडक्शन का पावर कम रखो और हर 2 मिनट चलाते रहो क्योंकि इसका बीच का हिस्सा जल्दी गरम होता है!"
+            ),
+            "Hinglish": (
+                f"Hostel life hai beta, sab jugad ho jata hai! **{active_dish}** **induction (600–800W)** ya electric kettle me aaram se ban jayega.\n"
+                "💡 Dadi ka Hack: Induction ka power kam rakhna aur har 2 min chalate rehna kyunki beech me jaldi garam hota hai!"
+            ),
+        },
+        "mixer_sub": {
+            "English": (
+                f"No mixer? No problem beta! Use a **grater (kaddukas), mortar-pestle, or mash with the back of a steel bowl/glass**.\n"
+                "💡 Dadi's Hack: For onion-tomato gravy without a mixer, grate them finely and add a pinch of salt so they melt into a smooth paste!"
+            ),
+            "Hindi": (
+                f"मिक्सी नहीं है तो घबराओ मत बेटा! **कद्दूकस, अदरक कूटने वाले या स्टील की कटोरी/गिलास के पीछे से** आराम से मैश कर लो।\n"
+                "💡 दादी का नुस्खा: प्याज़-टमाटर को बारीक काटकर थोड़ा नमक डालकर ढक दो — बिना मिक्सी के एकदम स्मूथ ग्रेवी बन जाएगी!"
+            ),
+            "Hinglish": (
+                f"Mixer nahi hai to ghabrao mat beta! **Kaddukas, belan, ya steel ke glass ke peeche se** aaram se mash kar lo.\n"
+                "💡 Dadi ka Hack: Gravy ke liye pyaz-tamatar baarik kaat kar thoda namak daal kar dhak do — bina mixie ke paste ban jayega!"
+            ),
+        },
+        "milk_khoya": {
+            "English": (
+                f"No khoya at home? Make instant khoya taste in **{active_dish}** using **2–3 spoons of milk powder or crumbled paneer**.\n"
+                "💡 Dadi's Hack: Mix milk powder with 2 spoons of warm milk first so it blends smoothly without lumps!"
+            ),
+            "Hindi": (
+                f"घर में खोया नहीं है? **{active_dish}** में **2–3 चम्मच मिल्क पाउडर या कद्दूकस पनीर** डाल दो, वही हलवाई वाला स्वाद आएगा।\n"
+                "💡 दादी का नुस्खा: मिल्क पाउडर को पहले 2 चम्मच गुनगुने दूध में घोलकर डालो ताकि गांठें न पड़ें!"
+            ),
+            "Hinglish": (
+                f"Khoya nahi hai to koi baat nahi beta! **{active_dish}** me **2–3 chammach milk powder ya kaddukas paneer** daal do.\n"
+                "💡 Dadi ka Hack: Milk powder ko pehle 2 chammach gungune doodh me ghol kar daalna taaki lumps na banein!"
+            ),
         },
     }
-    return ui_map.get(language, ui_map["Hinglish"])
 
+    if intent in replies:
+        return replies[intent][lang]
 
-def get_dadi_reply(question, dish="Poha", language="Hinglish"):
-    """User ke sawaal ko samajh kar selected language me practical Dadi hack dega."""
-    q = (question or "").strip().lower()
-
-    # Ingredient / situation ke hisaab se 3-language knowledge base
-    rules = [
-        (
-            ["ghee", "butter", "घी", "मक्खन"],
-            {
-                "English": "No worries! Use 1 spoon of groundnut oil, sunflower oil, or unsalted butter instead of ghee. Add a pinch of cardamom or roasted jeera to keep the aroma rich.",
-                "Hindi": "कोई बात नहीं बेटा! घी की जगह 1 चम्मच मूंगफली या रिफाइंड तेल इस्तेमाल करो। खुशबू के लिए तड़के में थोड़ा जीरा या मीठे में चुटकी भर इलायची डाल देना।",
-                "Hinglish": "Koi baat nahi beta! Ghee ki jagah 1 chammach mungfali ya refined oil use kar lo. Swaad aur khushboo banaye rakhne ke liye tadke me jeera ya meethai me chutki bhar elaichi daal dena.",
-            },
+    # General loving fallback (jab user kuch bilkul alag puche)
+    fallback = {
+        "English": (
+            f"Beta, for **{active_dish}**, always taste before serving and adjust salt/spices slowly on low flame.\n"
+            "💡 Dadi's Hack: Ask me specifically about cooker, ghee, sugar, induction, mixer, calories, time, or steps!"
         ),
-        (
-            ["dahi", "curd", "yogurt", "दही"],
-            {
-                "English": "Mix 1 teaspoon of lemon juice with 2 spoons of milk or warm water, or use grated tomato for tanginess. Turn the flame low before adding!",
-                "Hindi": "दही नहीं है तो 2 चम्मच दूध या पानी में 1 छोटा चम्मच नींबू का रस मिला लो, या खटास के लिए टमाटर/अमचूर डाल दो। आंच धीमी रखना!",
-                "Hinglish": "Dahi nahi hai to 2 chammach doodh ya paani me 1 chhota chammach nimbu ka ras mila lo, ya khataas ke liye tamatar/amchur use karo. Flame dheemi rakhna!",
-            },
+        "Hindi": (
+            f"बेटा, **{active_dish}** बनाते समय हमेशा धीमी आंच रखो और परोसने से पहले नमक-मसाला थोड़ा चख कर बैलेंस कर लो।\n"
+            "💡 दादी का नुस्खा: मुझसे कड़ाही/कुकर, घी, चीनी, इंडक्शन, मिक्सी, कैलोरी, समय या स्टेप्स के बारे में सीधे पूछ सकते हो!"
         ),
-        (
-            ["namak", "salt", "salty", "नमक", "खारा"],
-            {
-                "English": "Classic Grandma fix: Drop 2 small dough balls (atta) or 2 peeled raw potato slices into the dish and simmer for 5 minutes—they absorb the extra salt! Remove them before serving.",
-                "Hindi": "दादी का पक्का नुस्खा: डिश में आटे की 2 छोटी गोलियां या कच्चे आलू के 2 टुकड़े डालकर 5 मिनट पकाओ—सारा ज़्यादा नमक सोख लेंगे! परोसने से पहले निकाल देना।",
-                "Hinglish": "Dadi ka pakka nuskha: Dish me aate ki 2 chhoti goli ya kache aloo ke 2 tukde daal kar 5 min pakao—extra namak sokh lenge! Serve karne se pehle nikaal dena.",
-            },
+        "Hinglish": (
+            f"Beta, **{active_dish}** banate waqt aanch hamesha dheemi rakho aur serve karne se pehle namak-masala taste kar lena.\n"
+            "💡 Dadi ka Hack: Mujhse cooker, ghee, cheeni, induction, mixer, calories, time ya steps ke baare me seedha puch sakte ho!"
         ),
-        (
-            ["pyaz", "onion", "lahsun", "garlic", "प्याज", "प्याज़", "लहसुन"],
-            {
-                "English": "Skip onion and garlic easily! Start with a pinch of hing (asafoetida), cumin seeds, and grated ginger, then use tomato puree or roasted besan for rich gravy thickness.",
-                "Hindi": "बिना प्याज़-लहसुन के भी स्वाद गज़ब आएगा! तड़के में चुटकी भर हींग, जीरा और अदरक डालो, और ग्रेवी गाढ़ी करने के लिए टमाटर या 1 चम्मच भुना बेसन मिलाओ।",
-                "Hinglish": "Bina pyaz-lahsun ke bhi swaad zabardast aayega! Tadke me chutki bhar hing, jeera aur adrak daalo, aur gravy gaadhi karne ke liye tamatar ya 1 chammach bhuna besan mila do.",
-            },
-        ),
-        (
-            ["kettle", "hostel", "induction", "kadhai", "gas", "केतली", "हॉस्टल", "गैस"],
-            {
-                "English": "Hostel Hack: Keep the kettle lid open while stirring so it doesn't overheat or auto-cut. Pre-soak dry ingredients (like suji/poha/dal) in warm water for 10 mins to cook twice as fast!",
-                "Hindi": "हॉस्टल हैक: केतली में बनाते समय ढक्कन खुला रखकर चलाएं ताकि ऑटो-कट न हो। सूजी, पोहा या दाल को पहले 10 मिनट गुनगुने पानी में भिगो दें—खाना दोगुनी तेज़ी से पकेगा!",
-                "Hinglish": "Hostel Hack: Electric kettle me banate waqt lid khula rakh kar chalao taaki auto-cut na ho. Dry cheezein (suji/poha/dal) 10 min gungune paani me bhigo do—cooking double fast hogi!",
-            },
-        ),
-        (
-            ["khoya", "mawa", "खोया", "मावा", "milkmaid"],
-            {
-                "English": "Mix 4 spoons of milk powder with 2 spoons of warm milk and 1 spoon of ghee/oil—instant homemade khoya is ready in 2 minutes! Grated paneer also works great.",
-                "Hindi": "4 चम्मच मिल्क पाउडर में 2 चम्मच गुनगुना दूध और 1 चम्मच घी मिलाकर 2 मिनट पकाओ—इंस्टेंट खोया तैयार! चाहो तो कद्दूकस किया पनीर भी डाल सकते हो।",
-                "Hinglish": "4 chammach milk powder me 2 chammach gunguna doodh aur 1 chammach ghee mila kar 2 min pakao—instant khoya ready! Grated paneer bhi badhiya kaam karta hai.",
-            },
-        ),
-        (
-            ["tamatar", "tomato", "टमाटर"],
-            {
-                "English": "Out of tomatoes? Use 1/2 teaspoon amchur (dry mango powder), 1 spoon lemon juice at the end, or 2 spoons of whisked curd for the same balanced tang.",
-                "Hindi": "टमाटर नहीं हैं तो आधा चम्मच अमचूर पाउडर, अंत में 1 चम्मच नींबू का रस, या 2 चम्मच फेंटा हुआ दही डाल दो—स्वाद बिल्कुल वैसा ही आएगा।",
-                "Hinglish": "Tamatar nahi hai to 1/2 chammach amchur powder, last me 1 chammach nimbu ka ras, ya 2 chammach phenta hua dahi daal do—bilkul wahi tang aayega.",
-            },
-        ),
-        (
-            ["mirch", "spicy", "chilli", "मिर्च", "तीखा"],
-            {
-                "English": "To tone down spice instantly, add 1 spoon of ghee/butter, a splash of milk or curd, or a tiny pinch of sugar and lemon juice.",
-                "Hindi": "तीखापन तुरंत कम करने के लिए 1 चम्मच घी, थोड़ा दूध या दही, या चुटकी भर चीनी और नींबू का रस मिला दो।",
-                "Hinglish": "Teekha kam karne ke liye turant 1 chammach ghee, thoda doodh ya dahi, ya chutki bhar cheeni aur nimbu ka ras mila do.",
-            },
-        ),
-        (
-            ["dhaniya", "coriander", "kari", "curry", "धनिया", "कड़ी"],
-            {
-                "English": "No fresh coriander or curry leaves? Crush 1 teaspoon of dried kasuri methi between your palms and sprinkle it at the end—it gives a lovely home-style aroma.",
-                "Hindi": "ताज़ा धनिया या कड़ी पत्ता नहीं है तो 1 छोटा चम्मच कसूरी मेथी हथेलियों से मसलकर आखिर में डाल दो—खुशबू लाजवाब आएगी।",
-                "Hinglish": "Fresh dhaniya ya kari patta nahi hai to 1 chhota chammach kasuri methi haath se masal kar last me daal do—khushboo lajawab aayegi.",
-            },
-        ),
-    ]
-
-    for keywords, replies in rules:
-        if any(word in q for word in keywords):
-            return replies.get(language, replies["Hinglish"])
-
-    # Safe smart fallback agar user koi bilkul naya ingredient puche
-    fallbacks = {
-        "English": f"For {dish}, don't panic if one ingredient is missing! Keep the base tadka (oil + cumin + turmeric + salt) right, cook on low-medium flame, and balance the taste at the end with a dash of lemon juice or roasted jeera powder.",
-        "Hindi": f"{dish} बनाते समय एक चीज़ न हो तो घबराना मत बेटा! बस बेसिक तड़का (तेल + जीरा + हल्दी + नमक) सही रखो, धीमी आंच पर पकाओ और आखिर में हल्का नींबू या भुना जीरा डालकर स्वाद बैलेंस कर लो।",
-        "Hinglish": f"{dish} banate waqt ek cheez kam ho to ghabrana mat beta! Bas basic tadka (oil + jeera + haldi + namak) sahi rakho, dheemi aanch par pakao, aur last me halka nimbu ya bhuna jeera daal kar swaad balance kar lo.",
     }
-    return fallbacks.get(language, fallbacks["Hinglish"])
+    return fallback[lang]

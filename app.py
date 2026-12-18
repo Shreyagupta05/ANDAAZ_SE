@@ -1,6 +1,8 @@
 import os
 import datetime
 import streamlit as st
+from utils.auth import render_login_screen, render_sidebar_user_badge, render_profile_card
+from utils.community import render_community_tab, get_user_community_stats
 from utils.transcribe import get_transcript, transcribe_in_chunks, transcribe_live_mic
 from utils.aws_services import (
     get_grams_from_bedrock,
@@ -89,6 +91,7 @@ defaults = {
     "master_recipe_text": "",
     "master_recipe_box": "",
     "master_source": "none",
+    "current_user": None,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -511,8 +514,13 @@ with st.sidebar:
     st.divider()
     st.success(t["engine_ready"])
     st.caption(t["made_in_india"])
+    if st.session_state.get("current_user"):
+        render_sidebar_user_badge(st.session_state["current_user"], language=language)
 
 # Current dish aur mode sabhi tabs ke liye sync rakho
+if not st.session_state.get("current_user"):
+    render_login_screen(language=language)
+    st.stop()
 if st.session_state.get("cooking_preferences"):
     current_dish = st.session_state["cooking_preferences"]["dish"]
     current_mode = st.session_state["cooking_preferences"]["mode"]
@@ -531,7 +539,7 @@ st.divider()
 # 5. APP KE 4 CLEAN USER-FRIENDLY TABS (3 LANGUAGES)
 # ==========================================
 tab1, tab2, tab3, tab4 = st.tabs(t["tabs"])
-
+active_dish = current_dish
 
 # ==========================================
 # TAB 1: CREATE RECIPE (Setup + Video Upload + Live Mic + 30s Transcribe)
@@ -1179,54 +1187,23 @@ with tab4:
             st.session_state["dadi_chat"] = []
             st.rerun()
 
-    # --- Family Recipe Community ---
+  # --- Family Profile Card & Real Community Feed ---
     st.divider()
-    st.markdown(
-        f"""
-        <div style="
-            background-color: #FFF8F0;
-            border-left: 6px solid #8B4513;
-            padding: 12px 18px;
-            border-radius: 10px;
-            margin-bottom: 16px;
-        ">
-            <h2 style="margin: 0; color: #8B4513;">{t['comm_header']}</h2>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    curr_user = st.session_state["current_user"]
+    u_recipes, u_rating = get_user_community_stats(curr_user["user_id"])
+    render_profile_card(
+        user=curr_user,
+        recipes_count=u_recipes,
+        avg_rating=u_rating,
+        language=language,
     )
 
-    for idx, item in enumerate(st.session_state["community_recipes"]):
-        with st.container(border=True):
-            c_left, c_right = st.columns([4, 1])
-            with c_left:
-                st.subheader(f"🍲 {item['dish']} — {item['dadi']}")
-                st.write(f'💬 *"{item["tip"]}"*')
-            with c_right:
-                if st.button(f"❤️ {item['likes']}", key=f"community_like_{idx}", use_container_width=True):
-                    st.session_state["community_recipes"][idx]["likes"] += 1
-                    st.rerun()
-
-    st.divider()
-    st.subheader(t["share_title"])
-    with st.form("community_share_form", clear_on_submit=True):
-        dadi_name = st.text_input(t["share_dadi_lbl"], placeholder=t["share_dadi_ph"])
-        dish_name_in = st.text_input(t["share_dish_lbl"], value=current_dish)
-        tip_in = st.text_area(t["share_tip_lbl"], placeholder=t["share_tip_ph"])
-        share_submitted = st.form_submit_button(t["share_btn"], type="primary")
-
-        if share_submitted and dadi_name.strip() and tip_in.strip():
-            st.session_state["community_recipes"].insert(
-                0,
-                {
-                    "dadi": dadi_name.strip(),
-                    "dish": dish_name_in.strip() or current_dish,
-                    "tip": tip_in.strip(),
-                    "likes": 1,
-                },
-            )
-            st.success(t["share_success"])
-            st.rerun()
+    st.write("")
+    render_community_tab(
+        user=curr_user,
+        current_dish=active_dish,
+        language=language,
+    )
 
 
 # ==========================================
