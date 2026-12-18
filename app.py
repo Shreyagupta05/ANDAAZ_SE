@@ -1,7 +1,8 @@
 import os
 import datetime
 import streamlit as st
-from utils.transcribe import get_transcript, transcribe_in_chunks
+# Servings ke hisaab se grams, calories aur grocery scale karne ke liye
+from utils.scaler import scale_recipe_data, scale_grocery_plan
 from utils.transcribe import get_transcript, transcribe_in_chunks, transcribe_live_mic
 from utils.aws_services import (
     get_grams_from_bedrock,
@@ -288,6 +289,35 @@ with st.sidebar:
         "🌐 Choose Language",
         ["Hinglish", "Hindi", "English"],
         key="selected_language",
+    )
+    # 3 Languages (English, Hindi, Hinglish) ke liye Serving Scaler labels
+    scaler_translations = {
+        "English": {
+            "slider": "🍽️ Servings (For how many people?)",
+            "tab2": "🍽️ **Serving Scaler:** Grams & calories live updated for {s} servings!",
+            "tab3": "🍽️ **Serving Scaler:** Grocery quantity & budget live updated for {s} servings!",
+        },
+        "Hindi": {
+            "slider": "🍽️ सर्विंग्स (कितने लोगों के लिए?)",
+            "tab2": "🍽️ **सर्विंग स्केलर:** {s} लोगों के हिसाब से ग्राम और कैलोरी अपडेट हैं!",
+            "tab3": "🍽️ **सर्विंग स्केलर:** {s} लोगों के हिसाब से राशन और बजट अपडेट है!",
+        },
+        "Hinglish": {
+            "slider": "🍽️ Servings (Kitne logon ke liye?)",
+            "tab2": "🍽️ **Serving Scaler:** {s} servings ke hisaab se grams aur calories live updated hain!",
+            "tab3": "🍽️ **Serving Scaler:** {s} servings ke hisaab se grocery quantity aur price live updated hai!",
+        },
+    }
+    ts = scaler_translations[language]
+
+    st.divider()
+    # 1 se 10 servings ka live slider
+    servings = st.slider(
+        ts["slider"],
+        min_value=1,
+        max_value=10,
+        value=1,
+        key="servings_slider",
     )
     st.divider()
     st.subheader("👵 Our Mission")
@@ -736,9 +766,10 @@ with tab2:
         if st.session_state.get("transcript_data")
         else ""
     )
-
-    bedrock_result = get_grams_from_bedrock(active_transcript_text, dish=current_dish)
-
+# Grams aur calories ko servings ke hisaab se live multiply karo
+    raw_bedrock_result = get_grams_from_bedrock(active_transcript_text, dish=current_dish)
+    bedrock_result = scale_recipe_data(raw_bedrock_result, servings)
+    st.caption(ts["tab2"].format(s=servings))
     # Metrics: Calories + Protein + Cooking Time
     m1, m2, m3 = st.columns(3)
     with m1:
@@ -952,8 +983,10 @@ with tab3:
     }
 
     t6 = phase6_translations[language]
-    grocery_plan = get_grocery_plan(current_dish, language=language)
-
+    # Hostel grocery quantity aur budget ko servings ke hisaab se live multiply karo
+    raw_grocery_plan = get_grocery_plan(current_dish, language=language)
+    grocery_plan = scale_grocery_plan(raw_grocery_plan, servings)
+    st.caption(ts["tab3"].format(s=servings))
     st.markdown(
         f"""
         <div style="
