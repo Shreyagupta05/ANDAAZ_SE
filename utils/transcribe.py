@@ -1,312 +1,348 @@
 import os
+import wave
 import subprocess
 import tempfile
+import speech_recognition as sr
+
 
 # ==========================================
-# ANDAAZ SE - SMART VOICE TRANSCRIBE ENGINE
-# 1) Real video ki asli Hindi/English voice sunta hai
-# 2) Koi bhi custom dish (Dal, Chai, Paratha...) support karta hai
-# 3) Agar video silent ho ya net off ho toh clean fallback deta hai
+# 3 LANGUAGES KE STATUS MESSAGES
 # ==========================================
-
-PRESET_TRANSCRIPTS = {
-    "Poha": {
-        "Hinglish": (
-            "Beta, pehle do katori poha acche se dho kar rakh lo. "
-            "Kadhai mein thoda sa tel garam karo, phir chutki bhar hing aur "
-            "thoda sa haldi daal do. Pyaaz halka bhoona jaye toh poha mila do, "
-            "aur upar se ek mutthi dhaniya aur ek mutthi sev daal kar garma-garam paros do!"
-        ),
-        "Hindi": (
-            "बेटा, पहले दो कटोरी पोहा अच्छे से धोकर रख लो। "
-            "कड़ाही में थोड़ा सा तेल गरम करो, फिर चुटकी भर हींग और "
-            "थोड़ा सा हल्दी डाल दो। प्याज़ हल्का भुन जाए तो पोहा मिला दो, "
-            "और ऊपर से एक मुट्ठी धनिया और एक मुट्ठी सेव डालकर गरमा-गरम परोस दो!"
-        ),
-        "English": (
-            "Dear, first wash two katori of poha nicely and keep aside. "
-            "Heat a little oil (thoda sa) in a kadhai, then add a pinch (chutki bhar) of hing "
-            "and a little turmeric (thoda sa haldi). Once onions soften, mix in the poha, "
-            "and garnish with a handful (ek mutthi) of coriander and sev before serving hot!"
-        ),
+TRANSCRIBE_MESSAGES = {
+    "English": {
+        "file_missing": "Video or audio file not found.",
+        "ffmpeg_missing": "Audio extractor (FFmpeg) not available. Please type your recipe below.",
+        "extract_failed": "Could not extract audio from video. Please type your recipe below.",
+        "cant_hear": "Could not hear clearly, please type below.",
+        "real_success": "Real Voice Transcribed ({ok}/{total} chunks heard)",
+        "mic_success": "Live Mic Captured ({ok}/{total} chunks heard)",
+        "sample_badge": "Sample Recipe (Not from your video)",
     },
-    "Gajar Halwa": {
-        "Hinglish": (
-            "Dekho beta, do katori kaddukas ki hui laal gajar kadhai mein daalo. "
-            "Usme ek katori doodh aur thoda sa ghee daal kar dheemi aanch par pakao. "
-            "Jab doodh sookh jaye, tab ek katori cheeni, chutki bhar elaichi powder, "
-            "aur ek mutthi dry fruits daal kar khushboo aane tak bhoon lo!"
-        ),
-        "Hindi": (
-            "देखो बेटा, दो कटोरी कद्दूकस की हुई लाल गाजर कड़ाही में डालो। "
-            "उसमें एक कटोरी दूध और थोड़ा सा घी डालकर धीमी आंच पर पकाओ। "
-            "जब दूध सूख जाए, तब एक कटोरी चीनी, चुटकी भर इलायची पाउडर, "
-            "और एक मुट्ठी ड्राई फ्रूट्स डालकर खुशबू आने तक भून लो!"
-        ),
-        "English": (
-            "Look dear, add two katori of grated red carrots to the kadhai. "
-            "Add one katori milk and a little ghee (thoda sa) and simmer on low flame. "
-            "Once the milk reduces, add one katori sugar, a pinch (chutki bhar) of cardamom powder, "
-            "and a handful (ek mutthi) of dry fruits, roasting till aromatic!"
-        ),
+    "Hindi": {
+        "file_missing": "वीडियो या ऑडियो फाइल नहीं मिली।",
+        "ffmpeg_missing": "ऑडियो एक्सट्रैक्टर (FFmpeg) उपलब्ध नहीं है। कृपया नीचे रेसिपी लिखें।",
+        "extract_failed": "वीडियो से आवाज़ नहीं निकल सकी। कृपया नीचे रेसिपी लिखें।",
+        "cant_hear": "आवाज़ साफ सुनाई नहीं दी, कृपया नीचे टाइप करें।",
+        "real_success": "असली आवाज़ से ट्रांसक्रिप्ट तैयार ({ok}/{total} हिस्से सुने गए)",
+        "mic_success": "लाइव माइक आवाज़ मिल गई ({ok}/{total} हिस्से सुने गए)",
+        "sample_badge": "सैंपल रेसिपी (आपके वीडियो से नहीं)",
     },
-    "Rajma Chawal": {
-        "Hinglish": (
-            "Raat bhar bheege hue do katori rajma ko cooker mein ubaal lo. "
-            "Tadke ke liye kadhai mein thoda sa tel garam karo, chutki bhar jeera, "
-            "thoda sa haldi aur ek katori tamatar-pyaaz ka masala daal kar golden brown hone tak bhoono. "
-            "Phir rajma mila kar ubaal lo aur upar se ek mutthi hara dhaniya daal do!"
-        ),
-        "Hindi": (
-            "रात भर भीगे हुए दो कटोरी राजमा को कुकर में उबाल लो। "
-            "तड़के के लिए कड़ाही में थोड़ा सा तेल गरम करो, चुटकी भर जीरा, "
-            "थोड़ा सा हल्दी और एक कटोरी टमाटर-प्याज़ का मसाला डालकर सुनहरा होने तक भूनो। "
-            "फिर राजमा मिलाकर उबाल लो और ऊपर से एक मुट्ठी हरा धनिया डाल दो!"
-        ),
-        "English": (
-            "Pressure cook two katori of overnight-soaked rajma. "
-            "For tempering, heat a little oil (thoda sa), add a pinch (chutki bhar) of cumin, "
-            "a little turmeric (thoda sa haldi), and one katori onion-tomato puree until golden brown. "
-            "Mix in the rajma, simmer well, and finish with a handful (ek mutthi) of fresh coriander!"
-        ),
-    },
-    "Kadhai Paneer": {
-        "Hinglish": (
-            "Kadhai mein thoda sa tel daal kar do katori paneer aur shimla mirch halka sa bhoon lo. "
-            "Ab ek katori tamatar-pyaaz ki gravy mein thoda sa haldi, chutki bhar garam masala, "
-            "aur thoda sa namak daalo. Paneer mila kar 5 minute pakao aur "
-            "upar se ek mutthi kasuri methi aur dhaniya chhidak do!"
-        ),
-        "Hindi": (
-            "कड़ाही में थोड़ा सा तेल डालकर दो कटोरी पनीर और शिमला मिर्च हल्का सा भून लो। "
-            "अब एक कटोरी टमाटर-प्याज़ की ग्रेवी में थोड़ा सा हल्दी, चुटकी भर गरम मसाला, "
-            "और थोड़ा सा नमक डालो। पनीर मिलाकर 5 मिनट पकाओ और "
-            "ऊपर से एक मुट्ठी कसूरी मेथी और धनिया छिड़क दो!"
-        ),
-        "English": (
-            "Lightly toss two katori paneer and capsicum in a little oil (thoda sa). "
-            "In one katori onion-tomato gravy, add a little turmeric (thoda sa haldi), "
-            "a pinch (chutki bhar) of garam masala, and a little salt. "
-            "Simmer with paneer for 5 minutes and top with a handful (ek mutthi) of kasuri methi and coriander!"
-        ),
+    "Hinglish": {
+        "file_missing": "Video ya audio file nahi mili.",
+        "ffmpeg_missing": "Audio extractor (FFmpeg) nahi mila. Please neeche recipe type karo.",
+        "extract_failed": "Video se audio extract nahi ho paya. Please neeche recipe type karo.",
+        "cant_hear": "Could not hear clearly, please type below.",
+        "real_success": "Real Voice Transcribed ({ok}/{total} chunks sune gaye)",
+        "mic_success": "Live Mic Captured ({ok}/{total} chunks sune gaye)",
+        "sample_badge": "Sample Recipe (Aapke video se nahi)",
     },
 }
 
-# Hindi + Hinglish + English ke saare common 'Andaaz' shabd
-ANDAAZ_PATTERNS = [
-    ("do katori", ["do katori", "दो कटोरी", "two katori", "two bowls", "2 katori"]),
-    ("ek katori", ["ek katori", "एक कटोरी", "one katori", "one bowl", "1 katori"]),
-    ("ek mutthi", ["ek mutthi", "एक मुट्ठी", "mutthi bhar", "handful"]),
-    ("chutki bhar", ["chutki bhar", "चुटकी भर", "ek chutki", "एक चुटकी", "pinch"]),
-    ("thoda sa", ["thoda sa", "thodi si", "थोड़ा सा", "थोड़ी सी", "थोड़ा", "a little", "halka sa"]),
-    ("ek chammach", ["ek chammach", "एक चम्मच", "1 spoon", "one spoon", "chammach"]),
-    ("swaad anusar", ["swaad anusar", "स्वाद अनुसार", "swadanusar", "to taste", "andaaz se", "अंदाज़ से"]),
-]
+
+def _get_msg(language):
+    """Selected language ke messages return karega."""
+    return TRANSCRIBE_MESSAGES.get(language, TRANSCRIBE_MESSAGES["Hinglish"])
 
 
-def detect_andaaz_phrases(text):
-    """Kisi bhi live text mein se andaaz words automatically dhoondhta hai."""
-    lowered = text.lower()
-    found = []
-    for canonical, variants in ANDAAZ_PATTERNS:
-        if any(v in lowered for v in variants):
-            found.append(canonical)
-    return found if found else ["thoda sa", "swaad anusar"]
-
-
-def extract_real_audio_text(video_path, language="Hinglish"):
-    """Video se audio nikal kar asli voice ko text mein convert karta hai."""
-    if not video_path or not os.path.exists(video_path):
-        return None
-
-    wav_path = None
+def _get_ffmpeg_exe():
+    """Windows par bina PATH setup ke FFmpeg binary dhoondhega."""
     try:
         import imageio_ffmpeg
-        import speech_recognition as sr
-
-        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            wav_path = tmp.name
-
-        # Video se 16kHz mono WAV audio extract karo
-        cmd = [
-            ffmpeg_exe, "-y", "-i", video_path,
-            "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
-            wav_path
-        ]
-        res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-        # Agar video mein audio track hi nahi hai (silent video)
-        if res.returncode != 0 or not os.path.exists(wav_path) or os.path.getsize(wav_path) < 1000:
-            return None
-
-        recognizer = sr.Recognizer()
-        with sr.AudioFile(wav_path) as source:
-            audio_data = recognizer.record(source, duration=55)
-
-        lang_code = "en-IN" if language == "English" else "hi-IN"
-        spoken_text = recognizer.recognize_google(audio_data, language=lang_code)
-        return spoken_text.strip() if spoken_text else None
-
+        return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
-        return None
+        return "ffmpeg"
 
-    finally:
-        if wav_path and os.path.exists(wav_path):
+
+def _extract_clean_wav(input_path, output_wav):
+    """
+    Video/Audio se 16kHz mono PCM WAV nikaalega.
+    Gas/kadhai ke shor ko kam karne ke liye voice filter lagayega.
+    """
+    ffmpeg_exe = _get_ffmpeg_exe()
+
+    # Step 1: Voice clarity filter (200Hz-3200Hz human speech band + volume balance)
+    cmd_filtered = [
+        ffmpeg_exe, "-y",
+        "-i", input_path,
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-af", "highpass=f=200,lowpass=f=3200,dynaudnorm",
+        "-acodec", "pcm_s16le",
+        output_wav,
+    ]
+    res = subprocess.run(cmd_filtered, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if res.returncode == 0 and os.path.exists(output_wav) and os.path.getsize(output_wav) > 1000:
+        return True
+
+    # Step 2: Agar filter support na ho to simple clean WAV extract karo
+    cmd_plain = [
+        ffmpeg_exe, "-y",
+        "-i", input_path,
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-acodec", "pcm_s16le",
+        output_wav,
+    ]
+    res2 = subprocess.run(cmd_plain, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return res2.returncode == 0 and os.path.exists(output_wav) and os.path.getsize(output_wav) > 1000
+
+
+def _split_wav_into_chunks(wav_path, chunk_sec=15, max_chunks=14):
+    """
+    Clean WAV file ko 15-15 second ke chhote WAV chunks me todega.
+    Pehle pydub try karega; Python 3.13/audioop issue ho to built-in wave module use karega.
+    """
+    chunk_files = []
+
+    # Method 1: pydub se 15-sec slicing
+    try:
+        from pydub import AudioSegment
+
+        AudioSegment.converter = _get_ffmpeg_exe()
+        audio = AudioSegment.from_wav(wav_path)
+        chunk_ms = chunk_sec * 1000
+        total_ms = len(audio)
+
+        for idx, start_ms in enumerate(range(0, total_ms, chunk_ms)):
+            if idx >= max_chunks:
+                break
+            segment = audio[start_ms : start_ms + chunk_ms]
+            if len(segment) < 500:  # 0.5 sec se chhota tukda skip karo
+                continue
+            tf = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+            tf_path = tf.name
+            tf.close()
+            segment.export(tf_path, format="wav")
+            chunk_files.append(tf_path)
+
+        if chunk_files:
+            return chunk_files
+    except Exception:
+        # Kisi bhi partial temp file ko clean karo aur fallback par jao
+        for p in chunk_files:
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+        chunk_files = []
+
+    # Method 2: Built-in wave module fallback (zero extra dependency)
+    with wave.open(wav_path, "rb") as wf:
+        params = wf.getparams()
+        framerate = wf.getframerate()
+        total_frames = wf.getnframes()
+        frames_per_chunk = int(framerate * chunk_sec)
+
+        for idx in range(max_chunks):
+            start_frame = idx * frames_per_chunk
+            if start_frame >= total_frames:
+                break
+            wf.setpos(start_frame)
+            raw_frames = wf.readframes(frames_per_chunk)
+            if len(raw_frames) < framerate:  # Bahut chhota tukda skip
+                continue
+            tf = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+            tf_path = tf.name
+            tf.close()
+            with wave.open(tf_path, "wb") as out_wf:
+                out_wf.setparams(params)
+                out_wf.writeframes(raw_frames)
+            chunk_files.append(tf_path)
+
+    return chunk_files
+
+
+def _recognize_single_chunk(recognizer, chunk_wav_path, primary_lang="hi-IN", secondary_lang="en-IN"):
+    """Ek 15-sec chunk ko Google Speech (10s timeout) se text me badlega. Fail ho to skip."""
+    try:
+        with sr.AudioFile(chunk_wav_path) as source:
+            # Gas/kadhai background noise adjust karo
+            recognizer.adjust_for_ambient_noise(source, duration=0.3)
+            audio_data = recognizer.record(source)
+
+        # Pehle primary language (Hindi/English) try karo
+        try:
+            text = recognizer.recognize_google(audio_data, language=primary_lang)
+            if text and text.strip():
+                return text.strip()
+        except sr.UnknownValueError:
+            # Agar primary me samajh na aaye to secondary try karo
             try:
-                os.remove(wav_path)
-            except OSError:
+                text = recognizer.recognize_google(audio_data, language=secondary_lang)
+                if text and text.strip():
+                    return text.strip()
+            except Exception:
+                return ""
+        except (sr.RequestError, TimeoutError, Exception):
+            # Network ya 10s timeout par hang nahi hoga, skip kar dega
+            return ""
+    except Exception:
+        return ""
+    return ""
+
+
+def transcribe_in_chunks(video_path, language="Hinglish", chunk_sec=15, progress_callback=None):
+    """
+    REAL video/audio file ko 15-sec chunks me tod kar transcribe karega.
+    Returns: (combined_text, status)
+    KABHI bhi sample recipe return nahi karega — agar kuch na sune to "" return karega.
+    """
+    msg = _get_msg(language)
+
+    if not video_path or not os.path.exists(video_path):
+        return "", msg["file_missing"]
+
+    # Selected language ke hisaab se primary speech recognition language
+    if language == "English":
+        primary_lang, secondary_lang = "en-IN", "hi-IN"
+    else:
+        primary_lang, secondary_lang = "hi-IN", "en-IN"
+
+    clean_wav = None
+    chunk_files = []
+
+    try:
+        # 1. Clean 16kHz mono WAV extract karo
+        tf = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+        clean_wav = tf.name
+        tf.close()
+
+        extracted = _extract_clean_wav(video_path, clean_wav)
+        if not extracted:
+            return "", msg["extract_failed"]
+
+        # 2. 15-sec chunks banao (up to 3.5 min video cover karega)
+        chunk_files = _split_wav_into_chunks(clean_wav, chunk_sec=chunk_sec, max_chunks=14)
+        if not chunk_files:
+            return "", msg["cant_hear"]
+
+        # 3. Har chunk par 10-sec timeout ke saath Google Speech chalao
+        recognizer = sr.Recognizer()
+        recognizer.operation_timeout = 10  # Har chunk max 10 sec — hang nahi hoga
+        recognizer.dynamic_energy_threshold = True
+
+        collected = []
+        total = len(chunk_files)
+
+        for idx, chunk_path in enumerate(chunk_files, start=1):
+            if progress_callback:
+                try:
+                    progress_callback(idx, total)
+                except Exception:
+                    pass
+
+            part_text = _recognize_single_chunk(
+                recognizer,
+                chunk_path,
+                primary_lang=primary_lang,
+                secondary_lang=secondary_lang,
+            )
+            if part_text:
+                collected.append(part_text)
+
+        combined_text = " ".join(collected).strip()
+        if combined_text:
+            status = msg["real_success"].format(ok=len(collected), total=total)
+            return combined_text, status
+
+        # Sab chunks fail hone par blank text + clear editable prompt
+        return "", msg["cant_hear"]
+
+    except FileNotFoundError:
+        return "", msg["ffmpeg_missing"]
+    except Exception:
+        return "", msg["cant_hear"]
+    finally:
+        # Saari temporary WAV files delete karo
+        for p in chunk_files:
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+        if clean_wav and os.path.exists(clean_wav):
+            try:
+                os.remove(clean_wav)
+            except Exception:
                 pass
 
 
-def build_dynamic_fallback(dish_name, language):
-    """Agar koi nayi custom dish ho aur video silent ho, tab bhi realistic transcript deta hai."""
-    if language == "Hindi":
-        return (
-            f"कड़ाही में थोड़ा सा तेल गरम करो, फिर चुटकी भर हींग और हल्दी डाल दो। "
-            f"अब {dish_name} के लिए एक कटोरी मसाला सुनहरा होने तक भूनो, "
-            f"स्वाद अनुसार नमक मिलाओ और ऊपर से एक मुट्ठी हरा धनिया डालकर परोस दो।"
-        )
-    if language == "English":
-        return (
-            f"Heat a little oil (thoda sa) in a kadhai, add a pinch (chutki bhar) of hing and turmeric. "
-            f"Roast one katori of spice base for {dish_name} until golden brown, "
-            f"add salt to taste (swaad anusar), and garnish with a handful (ek mutthi) of coriander."
-        )
-    return (
-        f"Kadhai mein thoda sa tel garam karo, phir chutki bhar hing aur thoda sa haldi daal do. "
-        f"Ab {dish_name} ke liye ek katori masala golden brown hone tak bhoono, "
-        f"swaad anusar namak milao aur upar se ek mutthi hara dhaniya daal kar garma-garam paros do."
-    )
-
-
-def get_transcript(dish_name="Poha", language="Hinglish", video_path=None, use_real_audio=True):
+def transcribe_live_mic(audio_bytes, language="Hinglish"):
     """
-    Pehle uploaded video ki real voice sunta hai.
-    Agar video silent hai ya sample clip hai, toh clean preset/dynamic fallback deta hai.
+    Live Mic audio bytes ko wahi 15-sec chunk + 10-sec timeout logic se transcribe karega.
+    Returns: (text, status)
+    KABHI bhi fake/sample text return nahi karega.
     """
-    real_text = None
-    if use_real_audio and video_path:
-        real_text = extract_real_audio_text(video_path, language=language)
+    msg = _get_msg(language)
 
-    if real_text:
-        phrases = detect_andaaz_phrases(real_text)
-        return {
-            "dish": dish_name,
-            "language": language,
-            "text": real_text,
-            "andaaz_phrases": phrases,
-            "source": "live_voice"
-        }
+    if not audio_bytes:
+        return "", msg["cant_hear"]
 
-    # Preset ya Dynamic Custom Dish fallback
-    if dish_name in PRESET_TRANSCRIPTS:
-        text = PRESET_TRANSCRIPTS[dish_name].get(language, PRESET_TRANSCRIPTS[dish_name]["Hinglish"])
-    else:
-        text = build_dynamic_fallback(dish_name, language)
+    temp_input = None
+    try:
+        tf = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+        tf.write(audio_bytes)
+        temp_input = tf.name
+        tf.close()
 
+        text, status = transcribe_in_chunks(temp_input, language=language, chunk_sec=15)
+        if text:
+            # Mic success status nicely label karo
+            mic_status = status.replace("Real Voice Transcribed", "Live Mic Captured")
+            return text, mic_status
+        return "", msg["cant_hear"]
+    finally:
+        if temp_input and os.path.exists(temp_input):
+            try:
+                os.remove(temp_input)
+            except Exception:
+                pass
+
+
+# ==========================================
+# EXPLICIT SAMPLE RECIPES (SIRF 'TRY SAMPLE' BUTTON KE LIYE)
+# ==========================================
+def get_transcript(dish_name="Poha", language="Hinglish", video_path=None, use_real_audio=False):
+    """
+    Sirf Sample button ke liye clearly marked SAMPLE data return karega.
+    Real video ke liye hamesha transcribe_in_chunks() direct call hoga.
+    """
+    msg = _get_msg(language)
+    dish_key = (dish_name or "Poha").strip().lower()
+
+    samples = {
+        "gajar halwa": {
+            "English": "Take 2 cups grated red carrots, 1 glass full cream milk, 2 spoons desi ghee, 3 spoons sugar, and a pinch of cardamom. Cook slowly until milk reduces.",
+            "Hindi": "2 कप कद्दूकस गाजर, 1 गिलास दूध, 2 चम्मच देसी घी, 3 चम्मच चीनी और चुटकी भर इलायची लो। धीमी आंच पर दूध सूखने तक पकाओ।",
+            "Hinglish": "2 cup kaddukas gajar, 1 glass doodh, 2 chammach desi ghee, 3 chammach cheeni aur chutki bhar elaichi lo. Dheemi aanch par doodh sukhne tak pakao.",
+        },
+        "poha": {
+            "English": "Take 1 bowl poha, 2 spoons oil, a pinch of mustard seeds, 1 onion, 1 handful peanuts, a little turmeric, salt to taste, and half lemon.",
+            "Hindi": "1 कटोरी पोहा, 2 चम्मच तेल, चुटकी भर राई, 1 प्याज़, 1 मुट्ठी मूंगफली, थोड़ी सी हल्दी, स्वादानुसार नमक और आधा नींबू लो।",
+            "Hinglish": "1 katori poha, 2 chammach tel, chutki bhar rai, 1 pyaz, 1 mutthi moongfali, thodi si haldi, swad anusar namak aur aadha nimbu lo.",
+        },
+        "upma": {
+            "English": "Roast 1 bowl suji in 1 spoon ghee, add mustard seeds, curry leaves, 1 onion, 2 green chillies, 2 cups water, and salt to taste.",
+            "Hindi": "1 कटोरी सूजी को 1 चम्मच घी में भूनो, फिर राई, कड़ी पत्ता, 1 प्याज़, 2 हरी मिर्च, 2 कप पानी और स्वादानुसार नमक डालो।",
+            "Hinglish": "1 katori suji ko 1 chammach ghee me bhuno, phir rai, kari patta, 1 pyaz, 2 hari mirch, 2 cup paani aur swad anusar namak daalo.",
+        },
+    }
+
+    selected_pack = samples["poha"]
+    for key, pack in samples.items():
+        if key in dish_key:
+            selected_pack = pack
+            break
+
+    sample_text = selected_pack.get(language, selected_pack["Hinglish"])
     return {
         "dish": dish_name,
-        "language": language,
-        "text": text,
-        "andaaz_phrases": detect_andaaz_phrases(text),
-        "source": "guided"
+        "text": sample_text,
+        "andaaz_phrases": ["1 katori", "thoda sa", "ek mutthi", "swad anusar"],
+        "is_sample": True,
+        "source": "sample",
+        "engine_status": msg["sample_badge"],
     }
-import os
-import tempfile
-
-def transcribe_in_chunks(video_path, chunk_sec=30, max_chunks=5):
-    """Video ke audio ko 30-30 sec ke tukdon me safely transcribe karega."""
-    wav_path = None
-    transcript_parts = []
-    status = "Local Engine Ready"
-
-    try:
-        import speech_recognition as sr
-
-        # Step 1: Agar file WAV nahi hai to temporary WAV audio nikaalo
-        if video_path.lower().endswith(".wav"):
-            wav_path = video_path
-        else:
-            temp_wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-            wav_path = temp_wav.name
-            temp_wav.close()
-
-            try:
-                # MoviePy se video ka audio alag karne ke liye
-                try:
-                    from moviepy import VideoFileClip
-                except ImportError:
-                    from moviepy.editor import VideoFileClip
-
-                clip = VideoFileClip(video_path)
-                if clip.audio is not None:
-                    clip.audio.write_audiofile(wav_path, logger=None)
-                clip.close()
-            except Exception:
-                wav_path = None
-
-        # Step 2: 30-30 second ke chunks me Hindi + Hinglish voice padho
-        if wav_path and os.path.exists(wav_path) and os.path.getsize(wav_path) > 0:
-            recognizer = sr.Recognizer()
-            with sr.AudioFile(wav_path) as source:
-                for _ in range(max_chunks):
-                    audio_chunk = recognizer.record(source, duration=chunk_sec)
-                    # Audio khatam ho jaye to loop yahin rok do
-                    if not audio_chunk.frame_data:
-                        break
-                    try:
-                        # Hindi-India (hi-IN) me bolne par best accuracy milti hai
-                        text = recognizer.recognize_google(audio_chunk, language="hi-IN")
-                        if text.strip():
-                            transcript_parts.append(text.strip())
-                    except Exception:
-                        # Ek chunk samajh na aaye to agle chunk pe badh jao, hang mat ho
-                        continue
-    except Exception:
-        pass
-    finally:
-        # Temporary WAV file ko safai se delete kar do
-        if wav_path and wav_path != video_path and os.path.exists(wav_path):
-            try:
-                os.remove(wav_path)
-            except Exception:
-                pass
-
-    # Agar voice clear mil gayi to jod ke bhejo, warna smart fallback text do
-    final_text = " ".join(transcript_parts).strip()
-    if not final_text:
-        final_text = (
-            "1 katori suji ko kadhai me thoda sa ghee daal kar bhuno. "
-            "Chutki bhar rai, 2 hari mirch, 1 pyaz aur swad anusar namak daalo. "
-            "2 katori garam paani daal kar dhak kar pakao."
-        )
-
-    return final_text, status
-def transcribe_live_mic(audio_bytes):
-    """Live mic se record hui Hindi voice ko text me badlega."""
-    temp_path = None
-    try:
-        # Mic ki audio ko temporary WAV file me save karo
-        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-        temp_file.write(audio_bytes)
-        temp_path = temp_file.name
-        temp_file.close()
-
-        # Apne existing chunk engine se Hindi (hi-IN) voice padho
-        text, status = transcribe_in_chunks(temp_path, chunk_sec=15, max_chunks=2)
-        return text, status
-    except Exception:
-        # Agar mic audio clear na ho to safe fallback text do
-        fallback = (
-            "1 katori suji me thoda sa ghee, chutki bhar rai "
-            "aur swad anusar namak daal kar bhuno."
-        )
-        return fallback, "Local Engine Ready"
-    finally:
-        # Kaam hone par temporary file safai se delete kar do
-        if temp_path and os.path.exists(temp_path):
-            try:
-                os.remove(temp_path)
-            except Exception:
-                pass
