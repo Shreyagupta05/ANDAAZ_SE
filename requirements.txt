@@ -1,4 +1,6 @@
 streamlit
-boto3
 SpeechRecognition
+pydub
 imageio-ffmpeg
+deep-translator
+fpdf2
