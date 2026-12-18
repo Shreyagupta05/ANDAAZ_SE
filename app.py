@@ -8,8 +8,9 @@ from utils.aws_services import (
     upload_to_s3,
     save_to_family_vault,
 )
-from utils.grocery import get_grocery_plan
-from utils.scaler import scale_recipe_data, scale_grocery_plan
+from utils.dynamic_engine import build_dynamic_recipe
+from utils.scaler import scale_recipe_data
+from utils.grocery import render_dynamic_grocery_tab
 from utils.cook_along import render_cook_along_widget
 from utils.dadi_helper import get_dadi_ui, get_dadi_reply
 
@@ -72,7 +73,6 @@ st.markdown(
 defaults = {
     "cooking_preferences": None,
     "family_vault": [],
-    "show_blinkit_list": False,
     "video_uploaded": False,
     "sample_clip_active": False,
     "video_path": None,
@@ -82,7 +82,13 @@ defaults = {
     "transcript_ready": False,
     "transcript_data": None,
     "live_mic_text": "",
+    "live_mic_edit_box": "",
+    "phase3_editable_transcript": "",
     "dadi_chat": [],
+    "custom_grocery_items": [],
+    "master_recipe_text": "",
+    "master_recipe_box": "",
+    "master_source": "none",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -117,7 +123,6 @@ if "community_recipes" not in st.session_state:
 ui_translations = {
     "English": {
         "sidebar_caption": "❤️ Preserving Memories, One Recipe at a Time",
-        "lang_label": "🌐 Choose Language",
         "mission_title": "👵 Our Mission",
         "mission_desc": "Preserve traditional Indian family recipes for future generations.",
         "engine_ready": "⚡ Local Engine Ready",
@@ -186,7 +191,6 @@ ui_translations = {
         "vault_title": "📚 Family Vault (Saved Family Recipes)",
         "vault_empty": "Your Family Vault is empty — click '☁️ Save to Family Vault' above to preserve your first recipe!",
         "vault_saved_grams": "⚖️ Saved Exact Grams:",
-        "ghar_mode_grocery_note": "💡 You are currently in **Ghar Mode**, and we have still prepared the Hostel Grocery budget for your dish!",
         "comm_header": "🤝 Family Recipe Community & Grandma Tips",
         "share_title": "✨ Share Your Grandma's Secret Tip",
         "share_dadi_lbl": "👵 Grandma's Name & City",
@@ -201,7 +205,6 @@ ui_translations = {
     },
     "Hindi": {
         "sidebar_caption": "❤️ यादों को संजोएं, एक-एक रेसिपी के साथ",
-        "lang_label": "🌐 भाषा चुनें",
         "mission_title": "👵 हमारा मिशन",
         "mission_desc": "आने वाली पीढ़ियों के लिए पारंपरिक भारतीय पारिवारिक रेसिपी संजोना।",
         "engine_ready": "⚡ लोकल इंजन तैयार",
@@ -270,7 +273,6 @@ ui_translations = {
         "vault_title": "📚 फैमिली वॉल्ट (सेव की गई पारिवारिक रेसिपी)",
         "vault_empty": "अभी फैमिली वॉल्ट खाली है — ऊपर '☁️ फैमिली वॉल्ट में सेव करें' पर क्लिक करके पहली रेसिपी सेव करें!",
         "vault_saved_grams": "⚖️ सेव किए गए सटीक ग्राम:",
-        "ghar_mode_grocery_note": "💡 आप अभी **Ghar Mode** में हैं, फिर भी हमने आपकी डिश का हॉस्टल ग्रोसरी बजट तैयार रखा है!",
         "comm_header": "🤝 फैमिली रेसिपी कम्युनिटी और दादी के नुस्खे",
         "share_title": "✨ अपनी दादी का सीक्रेट टिप शेयर करें",
         "share_dadi_lbl": "👵 दादी / नानी का नाम और शहर",
@@ -285,7 +287,6 @@ ui_translations = {
     },
     "Hinglish": {
         "sidebar_caption": "❤️ Preserving Memories, One Recipe at a Time",
-        "lang_label": "🌐 Language Choose Karo",
         "mission_title": "👵 Humara Mission",
         "mission_desc": "Aane wali generations ke liye ghar ki traditional recipes preserve karna.",
         "engine_ready": "⚡ Local Engine Ready",
@@ -354,7 +355,6 @@ ui_translations = {
         "vault_title": "📚 Family Vault (Saved Family Recipes)",
         "vault_empty": "Abhi Family Vault khali hai — upar '☁️ Family Vault me Save Karo' par click karke Dadi ki pehli recipe save karo!",
         "vault_saved_grams": "⚖️ Saved Exact Grams:",
-        "ghar_mode_grocery_note": "💡 Aap abhi **Ghar Mode** me ho, phir bhi humne aapki dish ka Hostel Grocery budget ready rakha hai!",
         "comm_header": "🤝 Family Recipe Community & Dadi Tips",
         "share_title": "✨ Apni Dadi ki Secret Tip Share Karo",
         "share_dadi_lbl": "👵 Dadi / Nani ka Naam & Shehar",
@@ -373,17 +373,14 @@ scaler_translations = {
     "English": {
         "slider": "🍽️ Servings (For how many people?)",
         "tab2": "🍽️ **Serving Scaler:** Grams & calories live updated for {s} servings!",
-        "tab3": "🍽️ **Serving Scaler:** Grocery quantity & budget live updated for {s} servings!",
     },
     "Hindi": {
         "slider": "🍽️ सर्विंग्स (कितने लोगों के लिए?)",
         "tab2": "🍽️ **सर्विंग स्केलर:** {s} लोगों के हिसाब से ग्राम और कैलोरी अपडेट हैं!",
-        "tab3": "🍽️ **सर्विंग स्केलर:** {s} लोगों के हिसाब से राशन और बजट अपडेट है!",
     },
     "Hinglish": {
         "slider": "🍽️ Servings (Kitne logon ke liye?)",
         "tab2": "🍽️ **Serving Scaler:** {s} servings ke hisaab se grams aur calories live updated hain!",
-        "tab3": "🍽️ **Serving Scaler:** {s} servings ke hisaab se grocery quantity aur price live updated hai!",
     },
 }
 
@@ -474,45 +471,6 @@ phase3_translations = {
     },
 }
 
-phase6_translations = {
-    "Hinglish": {
-        "header": "🛒 Hostel Mode: Smart Grocery Shopping",
-        "subtitle": "Hostel students ke liye exact quantity, budget aur 10-min delivery list!",
-        "col_item": "Item",
-        "col_qty": "Quantity",
-        "col_price": "Price",
-        "col_store": "Kaha Se Kharide?",
-        "budget_prefix": "Is recipe ka total kharcha: Rs",
-        "hack_title": "💡 Hostel Hack Box",
-        "blinkit_btn": "⚡ Blinkit pe Shopping List Dekho",
-        "blinkit_info": "Blinkit/Zepto App me ye list copy karke paste karo, 10 min me delivery!",
-    },
-    "Hindi": {
-        "header": "🛒 हॉस्टल मोड: स्मार्ट ग्रोसरी शॉपिंग",
-        "subtitle": "हॉस्टल छात्रों के लिए सटीक मात्रा, कुल बजट और 10 मिनट डिलीवरी लिस्ट!",
-        "col_item": "सामान (Item)",
-        "col_qty": "मात्रा (Quantity)",
-        "col_price": "कीमत (Price)",
-        "col_store": "कहां से खरीदें?",
-        "budget_prefix": "इस रेसिपी का कुल खर्च: Rs",
-        "hack_title": "💡 हॉस्टल हैक बॉक्स",
-        "blinkit_btn": "⚡ Blinkit पर शॉपिंग लिस्ट देखें",
-        "blinkit_info": "Blinkit/Zepto ऐप में यह लिस्ट कॉपी करके पेस्ट करें, 10 मिनट में डिलीवरी!",
-    },
-    "English": {
-        "header": "🛒 Hostel Mode: Smart Grocery Shopping",
-        "subtitle": "Exact student quantities, budget breakdown, and 10-minute delivery shopping list!",
-        "col_item": "Item",
-        "col_qty": "Quantity",
-        "col_price": "Price",
-        "col_store": "Where to Buy?",
-        "budget_prefix": "Total cost for this recipe: Rs",
-        "hack_title": "💡 Hostel Hack Box",
-        "blinkit_btn": "⚡ View Shopping List on Blinkit",
-        "blinkit_info": "Copy and paste this list in the Blinkit/Zepto app for 10-minute delivery!",
-    },
-}
-
 SAMPLE_VIDEO_MAP = {
     "Poha": os.path.join("demo_videos", "test_poha_dadi.mp4"),
     "Gajar Halwa": os.path.join("demo_videos", "test_gajar_halwa_dadi.mp4"),
@@ -535,12 +493,10 @@ with st.sidebar:
     ts = scaler_translations[language]
     t2 = phase2_translations[language]
     t3 = phase3_translations[language]
-    t6 = phase6_translations[language]
 
     st.caption(t["sidebar_caption"])
     st.divider()
 
-    # 1 se 10 servings ka live slider
     servings = st.slider(
         ts["slider"],
         min_value=1,
@@ -650,11 +606,10 @@ with tab1:
         }
         st.session_state["transcript_ready"] = False
         st.session_state["transcript_data"] = None
-        st.session_state["show_blinkit_list"] = False
+        st.session_state["custom_grocery_items"] = []
         st.rerun()
 
     if st.session_state.get("cooking_preferences"):
-        preferences = st.session_state["cooking_preferences"]
         st.success("✅ " + t["ready"])
         with st.container(border=True):
             st.subheader(t["setup_title"])
@@ -739,24 +694,23 @@ with tab1:
             st.session_state["transcript_data"] = None
 
         elif uploaded_video is not None:
-            if (not st.session_state["sample_clip_active"]) or (
-                st.session_state["last_uploaded_name"] != uploaded_video.name
-            ):
-                os.makedirs("uploads", exist_ok=True)
-                save_path = os.path.join("uploads", uploaded_video.name)
+            os.makedirs("uploads", exist_ok=True)
+            save_path = os.path.join("uploads", uploaded_video.name)
 
+            # Sirf naya video aane par hi disk par save karo (Windows file-lock bachane ke liye)
+            if (st.session_state["last_uploaded_name"] != uploaded_video.name) or (
+                not os.path.exists(save_path)
+            ):
                 with open(save_path, "wb") as f:
                     f.write(uploaded_video.getbuffer())
+                st.session_state["transcript_ready"] = False
+                st.session_state["transcript_data"] = None
 
-                if st.session_state["last_uploaded_name"] != uploaded_video.name:
-                    st.session_state["transcript_ready"] = False
-                    st.session_state["transcript_data"] = None
-
-                st.session_state["video_uploaded"] = True
-                st.session_state["sample_clip_active"] = False
-                st.session_state["video_path"] = save_path
-                st.session_state["video_name"] = uploaded_video.name
-                st.session_state["last_uploaded_name"] = uploaded_video.name
+            st.session_state["video_uploaded"] = True
+            st.session_state["sample_clip_active"] = False
+            st.session_state["video_path"] = save_path
+            st.session_state["video_name"] = uploaded_video.name
+            st.session_state["last_uploaded_name"] = uploaded_video.name
 
         elif not st.session_state["sample_clip_active"]:
             st.session_state["video_uploaded"] = False
@@ -794,7 +748,7 @@ with tab1:
     if st.session_state["video_uploaded"]:
         st.caption(t2["ready_status"])
 
-    # --- Live Mic Recorder (3 Languages) ---
+    # --- Live Mic Recorder (3 Languages + Master Sync) ---
     st.divider()
     st.markdown(
         f"""
@@ -822,48 +776,26 @@ with tab1:
                 key="btn_live_mic_grams",
             ):
                 with st.spinner(t["mic_spinner"]):
-                    live_text, mic_status = transcribe_live_mic(mic_audio.getvalue())
-                    try:
-                        mic_data = get_transcript(
-                            dish_name=current_dish,
-                            language=language,
-                            video_path=None,
-                            use_real_audio=False,
-                        )
-                    except TypeError:
-                        mic_data = get_transcript(dish_name=current_dish, language=language)
-
-                    mic_data["text"] = live_text
-                    mic_data["source"] = "live_voice"
-                    mic_data["engine_status"] = mic_status
-
-                    st.session_state["transcript_data"] = mic_data
-                    st.session_state["transcript_ready"] = True
-                    st.session_state["live_mic_text"] = live_text
-                    st.session_state["live_mic_edit_box"] = live_text
-                    st.session_state["phase3_editable_transcript"] = live_text
-                    st.success(f"{t['mic_success']} (⚡ {mic_status})")
-
-        if st.session_state.get("live_mic_text"):
-            edited_mic_text = st.text_area(
-                t["mic_edit_lbl"],
-                value=st.session_state["live_mic_text"],
-                height=100,
-                key="live_mic_edit_box",
-            )
-            st.session_state["live_mic_text"] = edited_mic_text
-            if st.session_state.get("transcript_data"):
-                st.session_state["transcript_data"]["text"] = edited_mic_text
-
-            quick_raw = get_grams_from_bedrock(edited_mic_text, dish=current_dish)
-            quick_scaled = scale_recipe_data(quick_raw, servings)
-            st.markdown(f"**{t['mic_preview_lbl']}**")
-            for row in quick_scaled["conversions"]:
-                st.write(f"• **{row['andaaz']}** → `{row['grams']}` ({row['calories']} kcal)")
+                    live_text, mic_status = transcribe_live_mic(
+                        mic_audio.getvalue(), language=language
+                    )
+                    if live_text and live_text.strip():
+                        st.session_state["master_recipe_text"] = live_text.strip()
+                        st.session_state["master_recipe_box"] = live_text.strip()
+                        st.session_state["master_source"] = "live_mic"
+                        st.session_state["transcript_data"] = {
+                            "text": live_text.strip(),
+                            "engine_status": mic_status,
+                            "source": "live_mic",
+                        }
+                        st.session_state["transcript_ready"] = True
+                        st.success(f"{t['mic_success']} (⚡ {mic_status})")
+                    else:
+                        st.warning(f"⚠️ {mic_status}")
     else:
         st.info(t["mic_upgrade_info"])
 
-    # --- 30-Sec Chunk Video Transcribe + Editable Box ---
+    # --- 15-Sec Chunk Video Transcribe (Master Sync) ---
     st.divider()
     st.markdown(
         f"""
@@ -899,57 +831,68 @@ with tab1:
                 video_path = st.session_state.get("video_path")
                 use_real = not st.session_state.get("sample_clip_active", False)
 
-                try:
-                    base_data = get_transcript(
-                        dish_name=current_dish,
-                        language=language,
-                        video_path=None,
-                        use_real_audio=False,
-                    )
-                except TypeError:
-                    base_data = get_transcript(dish_name=current_dish, language=language)
-
                 if use_real and video_path and os.path.exists(video_path):
-                    chunk_text, engine_status = transcribe_in_chunks(video_path)
-                    base_data["text"] = chunk_text
-                    base_data["source"] = "live_voice"
-                    base_data["engine_status"] = engine_status
+                    chunk_text, engine_status = transcribe_in_chunks(
+                        video_path, language=language
+                    )
+                    if chunk_text and chunk_text.strip():
+                        st.session_state["master_recipe_text"] = chunk_text.strip()
+                        st.session_state["master_recipe_box"] = chunk_text.strip()
+                        st.session_state["master_source"] = "real_video"
+                    else:
+                        # Real video fail hone par kabhi sample recipe leak nahi hogi
+                        st.session_state["master_recipe_text"] = ""
+                        st.session_state["master_recipe_box"] = ""
+                        st.session_state["master_source"] = "manual"
+                        st.warning(f"⚠️ {engine_status}")
+                    st.session_state["transcript_data"] = {
+                        "text": st.session_state["master_recipe_text"],
+                        "engine_status": engine_status,
+                        "source": st.session_state["master_source"],
+                    }
+                    st.session_state["transcript_ready"] = True
                 else:
-                    base_data["engine_status"] = "Local Engine Ready"
+                    # Explicitly marked Sample mode
+                    sample_data = get_transcript(dish_name=current_dish, language=language)
+                    st.session_state["master_recipe_text"] = sample_data["text"]
+                    st.session_state["master_recipe_box"] = sample_data["text"]
+                    st.session_state["master_source"] = "sample"
+                    st.session_state["transcript_data"] = sample_data
+                    st.session_state["transcript_ready"] = True
 
-                st.session_state["transcript_data"] = base_data
-                st.session_state["transcript_ready"] = True
-                st.session_state["phase3_editable_transcript"] = base_data["text"]
+    # --- SINGLE MASTER RECIPE BOX (Video + Live Mic + Manual sab yahan sync honge) ---
+    st.divider()
+    source_badges = {
+        "real_video": "🎬 Source: Real Video Speech",
+        "live_mic": "🎤 Source: Live Mic Speech",
+        "sample": "🧪 Source: Sample Recipe (Demo Clip)",
+        "manual": "✍️ Source: Manual / Edited Recipe",
+        "none": "✍️ Type recipe directly or extract from Video / Live Mic above",
+    }
+    st.caption(source_badges.get(st.session_state.get("master_source", "none"), ""))
 
-        if st.session_state["transcript_ready"] and st.session_state["transcript_data"]:
-            transcript_info = st.session_state["transcript_data"]
+    master_edited = st.text_area(
+        t["edit_transcript_lbl"],
+        height=140,
+        key="master_recipe_box",
+    )
+    if master_edited != st.session_state.get("master_recipe_text", ""):
+        st.session_state["master_recipe_text"] = master_edited
+        if master_edited.strip() and st.session_state.get("master_source") == "none":
+            st.session_state["master_source"] = "manual"
 
-            with st.expander(t3["expander"], expanded=True):
-                engine_label = transcript_info.get("engine_status", "Local Engine Ready")
-                st.caption(f"🍛 **{t3['dish_label']}** {transcript_info['dish']}  |  ⚡ {engine_label}")
-
-                edited_text = st.text_area(
-                    t["edit_transcript_lbl"],
-                    value=transcript_info.get("text", ""),
-                    height=140,
-                    key="phase3_editable_transcript",
-                )
-                st.session_state["transcript_data"]["text"] = edited_text
-
-                st.markdown(f"**{t3['detected']}**")
-                badges_html = "".join(
-                    f'<span style="background-color:#8B4513; color:#FFF8F0; padding:4px 10px; '
-                    f'border-radius:14px; margin-right:8px; font-size:0.88rem; display:inline-block; margin-bottom:6px;">'
-                    f'⚖️ {word}</span>'
-                    for word in transcript_info["andaaz_phrases"]
-                )
-                st.markdown(badges_html, unsafe_allow_html=True)
-
-            st.success(t3["ready_status"])
+    if st.session_state.get("master_recipe_text", "").strip():
+        quick_res = build_dynamic_recipe(
+            transcript_text=st.session_state["master_recipe_text"],
+            dish=current_dish,
+            language=language,
+            servings=servings,
+        )
+        st.success(f"{t3['ready_status']}  |  🍲 **{quick_res['detected_dish']}**")
 
 
 # ==========================================
-# TAB 2: RECIPE CARD & COOK-ALONG (Scaled Grams + Card + Voice/Timer + Vault)
+# TAB 2: RECIPE CARD & COOK-ALONG (Dynamic Grams + Card + Voice/Timer + Vault)
 # ==========================================
 with tab2:
     st.markdown(
@@ -973,7 +916,12 @@ with tab2:
         else ""
     )
 
-    raw_bedrock_result = get_grams_from_bedrock(active_transcript_text, dish=current_dish)
+    raw_bedrock_result = build_dynamic_recipe(
+        transcript_text=active_transcript_text,
+        dish=current_dish,
+        language=language,
+        fallback_fn=get_grams_from_bedrock,
+    )
     bedrock_result = scale_recipe_data(raw_bedrock_result, servings)
     st.caption(ts["tab2"].format(s=servings))
 
@@ -1152,96 +1100,22 @@ with tab2:
 
 
 # ==========================================
-# TAB 3: HOSTEL GROCERY (Scaled Budget & 10-Min Delivery List)
+# TAB 3: HOSTEL GROCERY (100% Dynamic & Live Synced)
 # ==========================================
 with tab3:
-    raw_grocery_plan = get_grocery_plan(current_dish, language=language)
-    grocery_plan = scale_grocery_plan(raw_grocery_plan, servings)
-
-    st.markdown(
-        f"""
-        <div style="
-            background-color: #FFF8F0;
-            border-left: 6px solid #8B4513;
-            padding: 12px 18px;
-            border-radius: 10px;
-            margin-bottom: 12px;
-        ">
-            <h2 style="margin: 0; color: #8B4513;">{t6['header']} — {current_dish}</h2>
-            <p style="margin: 4px 0 0 0; color: #5D4037; font-size: 0.95rem;">{t6['subtitle']}</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    render_dynamic_grocery_tab(
+        current_dish=current_dish,
+        current_mode=current_mode,
+        language=language,
+        servings=servings,
+        conversions=bedrock_result["conversions"],
     )
-
-    st.caption(ts["tab3"].format(s=servings))
-
-    if current_mode != "Hostel Mode":
-        st.info(t["ghar_mode_grocery_note"])
-
-    grocery_table = [
-        {
-            t6["col_item"]: row["Item"],
-            t6["col_qty"]: row["Quantity"],
-            t6["col_price"]: f"Rs {row['Price']}",
-            t6["col_store"]: row["Store"],
-        }
-        for row in grocery_plan["items"]
-    ]
-    st.table(grocery_table)
-
-    st.markdown(
-        f"""
-        <div style="
-            background-color: #8B4513;
-            color: #FFF8F0;
-            padding: 14px 20px;
-            border-radius: 10px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            margin: 10px 0 14px 0;
-        ">
-            💰 {t6['budget_prefix']} {grocery_plan['total_budget']}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        f"""
-        <div style="
-            background-color: #FFF3E0;
-            border-left: 6px solid #E65100;
-            padding: 14px 18px;
-            border-radius: 10px;
-            color: #4E342E;
-            margin-bottom: 14px;
-        ">
-            <strong>{t6['hack_title']}</strong><br>
-            {grocery_plan['hack']}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    if st.button(
-        t6["blinkit_btn"],
-        type="primary",
-        use_container_width=True,
-        key="phase6_blinkit_btn",
-    ):
-        st.session_state["show_blinkit_list"] = True
-
-    if st.session_state["show_blinkit_list"]:
-        st.info(t6["blinkit_info"])
-        st.code(grocery_plan["copy_text"], language="text")
 
 
 # ==========================================
 # TAB 4: ASK DADI (SUBSTITUTION HELPER) & FAMILY COMMUNITY
 # ==========================================
 with tab4:
-    # --- OPTION 1: Ask Dadi Smart Substitution Helper ---
     dadi_ui = get_dadi_ui(language)
     st.markdown(
         f"""
