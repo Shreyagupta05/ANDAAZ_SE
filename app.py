@@ -70,6 +70,7 @@ st.markdown(
 
 
 # ==========================================
+# ==========================================
 # 2. SESSION STATE INITIALIZATION
 # ==========================================
 defaults = {
@@ -89,12 +90,69 @@ defaults = {
     "master_recipe_box": "",
     "master_source": "none",
     "current_user": None,
+    "dish_dropdown": "Gajar Halwa",
+    "custom_dish_input": "",
+    "mode_radio": "Ghar Mode",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
+def _sync_dish_state(new_dish, new_mode, new_lang, is_custom=False):
+    """Dish badalte hi purana transcript/master text clear karke nayi dish lock karta hai."""
+    old_dish = (st.session_state.get("cooking_preferences") or {}).get("dish")
+    st.session_state["cooking_preferences"] = {
+        "dish": new_dish,
+        "mode": new_mode,
+        "language": new_lang,
+        "is_custom": is_custom,
+    }
+    if old_dish != new_dish:
+        st.session_state["transcript_ready"] = False
+        st.session_state["transcript_data"] = None
+        st.session_state["custom_grocery_items"] = []
+        st.session_state["master_recipe_text"] = ""
+        st.session_state["master_recipe_box"] = ""
+        st.session_state["master_source"] = "none"
 
+
+def _on_dish_dropdown_change():
+    picked = st.session_state.get("dish_dropdown", "Gajar Halwa")
+    if picked != "Other (Type any dish)":
+        st.session_state["custom_dish_input"] = ""
+        _sync_dish_state(
+            picked,
+            st.session_state.get("mode_radio", "Ghar Mode"),
+            st.session_state.get("selected_language", "Hinglish"),
+            is_custom=False,
+        )
+
+
+def _on_custom_dish_change():
+    typed = st.session_state.get("custom_dish_input", "").strip()
+    if typed:
+        st.session_state["dish_dropdown"] = "Other (Type any dish)"
+        _sync_dish_state(
+            typed,
+            st.session_state.get("mode_radio", "Ghar Mode"),
+            st.session_state.get("selected_language", "Hinglish"),
+            is_custom=True,
+        )
+
+
+def _on_mode_change():
+    prefs = st.session_state.get("cooking_preferences") or {}
+    dish_now = (
+        st.session_state.get("custom_dish_input", "").strip()
+        or prefs.get("dish")
+        or st.session_state.get("dish_dropdown", "Gajar Halwa")
+    )
+    st.session_state["cooking_preferences"] = {
+        "dish": dish_now,
+        "mode": st.session_state.get("mode_radio", "Ghar Mode"),
+        "language": st.session_state.get("selected_language", "Hinglish"),
+        "is_custom": bool(st.session_state.get("custom_dish_input", "").strip()) or prefs.get("is_custom", False),
+    }
 # ==========================================
 # 3. COMPLETE 3-LANGUAGE TRANSLATIONS
 # ==========================================
@@ -447,14 +505,21 @@ with st.sidebar:
 if not st.session_state.get("current_user"):
     render_login_screen(language=language)
     st.stop()
+prefs = st.session_state.get("cooking_preferences") or {}
+typed_now = st.session_state.get("custom_dish_input", "").strip()
+dropdown_now = st.session_state.get("dish_dropdown", "Gajar Halwa")
 
-if st.session_state.get("cooking_preferences"):
-    current_dish = st.session_state["cooking_preferences"]["dish"]
-    current_mode = st.session_state["cooking_preferences"]["mode"]
+if typed_now:
+    current_dish = typed_now
+    is_custom_dish = True
+elif prefs.get("dish"):
+    current_dish = prefs["dish"]
+    is_custom_dish = bool(prefs.get("is_custom", False))
 else:
-    current_dish = "Poha"
-    current_mode = "Ghar Mode"
+    current_dish = dropdown_now if dropdown_now != "Other (Type any dish)" else "Home Special Dish"
+    is_custom_dish = False
 
+current_mode = prefs.get("mode") or st.session_state.get("mode_radio", "Ghar Mode")
 st.title("🍲 ANDAAZ SE")
 st.subheader(t["tagline"])
 st.write(t["intro"])
@@ -499,7 +564,7 @@ with tab1:
     st.divider()
     st.header(t["cook_header"])
 
-    with st.form("cooking_setup"):
+    with st.container(border=True):
         f_col1, f_col2 = st.columns(2)
         with f_col1:
             st.subheader("🍛 " + t["dish"])
@@ -512,41 +577,43 @@ with tab1:
                     "Kadhai Paneer",
                     "Other (Type any dish)",
                 ],
+                key="dish_dropdown",
+                on_change=_on_dish_dropdown_change,
             )
             custom_dish = st.text_input(
                 t["custom_dish_label"],
                 placeholder=t["custom_dish_ph"],
+                key="custom_dish_input",
+                on_change=_on_custom_dish_change,
             )
         with f_col2:
             st.subheader("🏠 " + t["mode"])
-            mode = st.radio(t["cooking_style_label"], ["Ghar Mode", "Hostel Mode"])
+            mode = st.radio(
+                t["cooking_style_label"],
+                ["Ghar Mode", "Hostel Mode"],
+                key="mode_radio",
+                on_change=_on_mode_change,
+            )
 
-        submitted = st.form_submit_button(
+        submitted = st.button(
             "✨ " + t["start"],
             type="primary",
             use_container_width=True,
+            key="cooking_setup_submit",
         )
 
     if submitted:
         if custom_dish.strip():
             final_dish = custom_dish.strip()
+            is_custom = True
         elif dish_choice == "Other (Type any dish)":
             final_dish = "Home Special Dish"
+            is_custom = True
         else:
             final_dish = dish_choice
+            is_custom = False
 
-        st.session_state["cooking_preferences"] = {
-            "dish": final_dish,
-            "mode": mode,
-            "language": language,
-        }
-        st.session_state["transcript_ready"] = False
-        st.session_state["transcript_data"] = None
-        st.session_state["custom_grocery_items"] = []
-        if st.session_state.get("master_source") == "sample":
-            st.session_state["master_recipe_text"] = ""
-            st.session_state["master_recipe_box"] = ""
-            st.session_state["master_source"] = "none"
+        _sync_dish_state(final_dish, mode, language, is_custom=is_custom)
         st.rerun()
 
     if st.session_state.get("cooking_preferences"):
@@ -828,7 +895,8 @@ with tab1:
             language=language,
             servings=servings,
         )
-        st.success(f"{t3['ready_status']}  |  🍲 **{quick_res['detected_dish']}**")
+        banner_dish = current_dish if is_custom_dish else (quick_res.get("detected_dish") or current_dish)
+        st.success(f"{t3['ready_status']}  |  🍲 **{banner_dish}**")
 
 
 # ==========================================
@@ -844,7 +912,14 @@ if master_text:
         servings=servings,
         fallback_fn=get_grams_from_bedrock,
     )
-    active_dish = bedrock_result.get("detected_dish", current_dish)
+    # User ne custom dish type ki hai toh wahi naam lock rakho (Poha/Dal Tadka override nahi hoga)
+    if is_custom_dish:
+        active_dish = current_dish
+    elif st.session_state.get("master_source") in ("real_video", "live_mic"):
+        active_dish = bedrock_result.get("detected_dish") or current_dish
+    else:
+        active_dish = current_dish
+
     scripts_3 = bedrock_result.get("scripts_3lang", {})
     voice_3 = bedrock_result.get("voice_scripts_3lang", {})
     en_instructions = scripts_3.get("English") or master_text
