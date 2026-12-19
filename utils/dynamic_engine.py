@@ -1,19 +1,13 @@
 import re
-import json
-import urllib.parse
-import urllib.request
 
 # Hindi (Devanagari) + English dono ke liye safe word boundary
 _WB_L = r"(?<![A-Za-z0-9\u0900-\u097F])"
 _WB_R = r"(?![A-Za-z0-9\u0900-\u097F])"
 
-# Fast rerun ke liye in-memory translation cache (slider chalane par lag nahi hoga)
-_TRANSLATE_CACHE = {}
-
 
 def _make_ing(
     ing_id, keywords, en, hi, hing, base_g, unit, cal100, prot100, price100,
-    min_price, pantry=False, store_type="kirana", skip_grocery=False,
+    min_price, pantry=False, store_type="kirana", skip_grocery=False, role="main",
 ):
     """Compact helper jo 60+ ingredients ko clean 3-language format me banayega."""
     store_map = {
@@ -36,92 +30,115 @@ def _make_ing(
         "pantry_basic": pantry,
         "skip_grocery": skip_grocery,
         "store": store_map.get(store_type, store_map["kirana"]),
+        "role": role,  # fat | tadka | aromatic | main | liquid | spice | sweet | garnish
     }
 
 
 # ==========================================
 # 1. EXPANDED INDIAN KITCHEN DATABASE (60+ INGREDIENTS)
-# (Grams, nutrition & Rs prices approximate Indian kitchen/market estimates hain)
 # ==========================================
 INGREDIENT_DB = [
     # --- Sweets, Halwa, Kheer & Dairy ---
-    _make_ing("gajar", ["गाजर", "gajar", "gaajar", "carrot", "carrots"], "Red Carrots (Gajar)", "लाल गाजर", "Gajar (Carrots)", 160, "g", 41, 0.9, 8, 20, False, "sabzi"),
-    _make_ing("milk", ["दूध", "doodh", "dudh", "milk"], "Full Cream Milk", "फुल क्रीम दूध", "Doodh (Milk)", 250, "ml", 62, 3.2, 7, 20, False, "dairy"),
-    _make_ing("khoya", ["खोया", "मावा", "khoya", "mava", "mawa"], "Khoya (Mawa)", "खोया (मावा)", "Khoya (Mawa)", 80, "g", 421, 14.6, 45, 40, False, "dairy"),
-    _make_ing("malai", ["मलाई", "क्रीम", "malai", "cream"], "Fresh Malai / Cream", "ताज़ा मलाई", "Malai / Cream", 30, "g", 340, 2.5, 40, 20, False, "dairy"),
-    _make_ing("curd", ["दही", "dahi", "curd", "yogurt"], "Fresh Curd (Dahi)", "ताज़ा दही", "Dahi (Curd)", 80, "g", 60, 3.5, 12, 15, False, "dairy"),
-    _make_ing("paneer", ["पनीर", "paneer", "cottage cheese"], "Fresh Paneer", "ताज़ा पनीर", "Fresh Paneer", 150, "g", 265, 18.3, 48, 70, False, "dairy"),
-    _make_ing("ghee", ["घी", "मक्खन", "ghee", "butter"], "Desi Ghee", "देसी घी", "Desi Ghee", 10, "g", 900, 0.0, 75, 15, True, "dairy"),
-    _make_ing("sugar", ["चीनी", "शक्कर", "cheeni", "chini", "shakkar", "sugar"], "Sugar", "चीनी", "Cheeni (Sugar)", 40, "g", 387, 0.0, 6, 10, True, "kirana"),
-    _make_ing("jaggery", ["गुड़", "gud", "gur", "jaggery"], "Jaggery (Gud)", "गुड़", "Gud (Jaggery)", 40, "g", 383, 0.4, 10, 15, True, "kirana"),
-    _make_ing("dry_fruits", ["काजू", "बादाम", "किशमिश", "पिस्ता", "ड्राई फ्रूट", "ड्राई फ्रूट्स", "मेवे", "kaju", "badam", "kishmish", "pista", "dry fruit", "dry fruits", "almond", "cashew"], "Mixed Dry Fruits", "सूखे मेवे (काजू/बादाम)", "Dry Fruits (Kaju/Badam)", 15, "g", 580, 18.0, 95, 25, False, "kirana"),
-    _make_ing("coconut", ["नारियल", "खोपरा", "nariyal", "khopra", "coconut"], "Coconut (Nariyal)", "नारियल", "Nariyal (Coconut)", 25, "g", 354, 3.3, 25, 15, False, "kirana"),
-    _make_ing("sevaiyan", ["सेवई", "सेवइयां", "सेवईयां", "sevai", "sevaiyan", "vermicelli"], "Vermicelli (Sevaiyan)", "सेवइयां", "Sevaiyan", 80, "g", 352, 11.0, 14, 20, False, "quick"),
+    _make_ing("gajar", ["गाजर", "gajar", "gaajar", "carrot", "carrots"], "Red Carrots (Gajar)", "लाल गाजर", "Gajar (Carrots)", 160, "g", 41, 0.9, 8, 20, False, "sabzi", role="main"),
+    _make_ing("milk", ["दूध", "doodh", "dudh", "milk"], "Full Cream Milk", "फुल क्रीम दूध", "Doodh (Milk)", 250, "ml", 62, 3.2, 7, 20, False, "dairy", role="liquid"),
+    _make_ing("khoya", ["खोया", "मावा", "khoya", "mava", "mawa"], "Khoya (Mawa)", "खोया (मावा)", "Khoya (Mawa)", 80, "g", 421, 14.6, 45, 40, False, "dairy", role="sweet"),
+    _make_ing("malai", ["मलाई", "क्रीम", "malai", "cream"], "Fresh Malai / Cream", "ताज़ा मलाई", "Malai / Cream", 30, "g", 340, 2.5, 40, 20, False, "dairy", role="sweet"),
+    _make_ing("curd", ["दही", "dahi", "curd", "yogurt"], "Fresh Curd (Dahi)", "ताज़ा दही", "Dahi (Curd)", 80, "g", 60, 3.5, 12, 15, False, "dairy", role="liquid"),
+    _make_ing("paneer", ["पनीर", "paneer", "cottage cheese"], "Fresh Paneer", "ताज़ा पनीर", "Fresh Paneer", 150, "g", 265, 18.3, 48, 70, False, "dairy", role="main"),
+    _make_ing("ghee", ["घी", "मक्खन", "ghee", "butter"], "Desi Ghee", "देसी घी", "Desi Ghee", 10, "g", 900, 0.0, 75, 15, True, "dairy", role="fat"),
+    _make_ing("sugar", ["चीनी", "शक्कर", "cheeni", "chini", "shakkar", "sugar"], "Sugar", "चीनी", "Cheeni (Sugar)", 40, "g", 387, 0.0, 6, 10, True, "kirana", role="sweet"),
+    _make_ing("jaggery", ["गुड़", "gud", "gur", "jaggery"], "Jaggery (Gud)", "गुड़", "Gud (Jaggery)", 40, "g", 383, 0.4, 10, 15, True, "kirana", role="sweet"),
+    _make_ing("dry_fruits", ["काजू", "बादाम", "किशमिश", "पिस्ता", "ड्राई फ्रूट", "ड्राई फ्रूट्स", "मेवे", "kaju", "badam", "kishmish", "pista", "dry fruit", "dry fruits", "almond", "cashew"], "Mixed Dry Fruits", "सूखे मेवे (काजू/बादाम)", "Dry Fruits (Kaju/Badam)", 15, "g", 580, 18.0, 95, 25, False, "kirana", role="garnish"),
+    _make_ing("coconut", ["नारियल", "खोपरा", "nariyal", "khopra", "coconut"], "Coconut (Nariyal)", "नारियल", "Nariyal (Coconut)", 25, "g", 354, 3.3, 25, 15, False, "kirana", role="garnish"),
+    _make_ing("sevaiyan", ["सेवई", "सेवइयां", "सेवईयां", "sevai", "sevaiyan", "vermicelli"], "Vermicelli (Sevaiyan)", "सेवइयां", "Sevaiyan", 80, "g", 352, 11.0, 14, 20, False, "quick", role="main"),
 
     # --- Grains, Flours, Pulses & Breakfast ---
-    _make_ing("suji", ["सूजी", "रवा", "suji", "sooji", "rava", "semolina"], "Semolina (Suji)", "सूजी (रवा)", "Suji (Rava)", 80, "g", 360, 12.0, 10, 18, False, "quick"),
-    _make_ing("poha", ["पोहा", "चिवड़ा", "poha", "chivda", "flattened rice"], "Flattened Rice (Poha)", "पोहा", "Poha", 80, "g", 350, 7.0, 12, 20, False, "quick"),
-    _make_ing("sabudana", ["साबूदाना", "sabudana", "sago", "tapioca"], "Sabudana (Sago)", "साबूदाना", "Sabudana", 80, "g", 358, 0.2, 14, 20, False, "quick"),
-    _make_ing("rice", ["चावल", "बासमती", "chawal", "rice", "basmati"], "Basmati Rice", "चावल", "Chawal (Rice)", 80, "g", 356, 7.0, 14, 20, False, "kirana"),
-    _make_ing("atta", ["आटा", "गेहूं", "atta", "aata", "wheat flour"], "Wheat Flour (Atta)", "गेहूं का आटा", "Atta (Wheat Flour)", 80, "g", 340, 12.0, 6, 15, False, "kirana"),
-    _make_ing("maida", ["मैदा", "maida", "all purpose flour"], "Refined Flour (Maida)", "मैदा", "Maida", 80, "g", 364, 10.0, 7, 15, False, "kirana"),
-    _make_ing("besan", ["बेसन", "besan", "gram flour"], "Gram Flour (Besan)", "बेसन", "Besan", 80, "g", 387, 22.0, 12, 18, False, "kirana"),
-    _make_ing("daliya", ["दलिया", "daliya", "dalia", "broken wheat"], "Broken Wheat (Daliya)", "दलिया", "Daliya", 80, "g", 342, 12.0, 10, 18, False, "kirana"),
-    _make_ing("oats", ["ओट्स", "oats"], "Rolled Oats", "ओट्स", "Oats", 60, "g", 389, 16.9, 22, 25, False, "quick"),
-    _make_ing("bread", ["ब्रेड", "पाव", "bread", "pav", "bun"], "Bread / Pav", "ब्रेड / पाव", "Bread / Pav", 100, "g", 265, 9.0, 15, 25, False, "quick"),
-    _make_ing("noodles", ["मैगी", "नूडल्स", "maggi", "noodles"], "Noodles / Maggi", "नूडल्स / मैगी", "Noodles / Maggi", 70, "g", 420, 8.5, 20, 15, False, "quick"),
-    _make_ing("dal", ["दाल", "तुअर", "अरहर", "मूंग", "मसूर", "उड़द", "चना दाल", "dal", "daal", "toor", "arhar", "moong", "masoor", "urad", "lentil"], "Dal (Lentils)", "दाल", "Dal", 80, "g", 343, 22.0, 18, 20, False, "kirana"),
-    _make_ing("rajma", ["राजमा", "rajma", "kidney beans"], "Rajma (Kidney Beans)", "राजमा", "Rajma", 80, "g", 333, 22.5, 18, 25, False, "kirana"),
-    _make_ing("chole", ["छोले", "काबुली चना", "चना", "chole", "chhole", "chana", "chickpeas"], "Chickpeas (Chole)", "छोले (चना)", "Chole / Chana", 80, "g", 364, 19.0, 18, 25, False, "kirana"),
-    _make_ing("peanuts", ["मूंगफली", "सींगदाना", "mungfali", "moongfali", "peanut", "peanuts", "singdana"], "Peanuts", "मूंगफली", "Moongfali (Peanuts)", 20, "g", 567, 25.8, 22, 15, False, "kirana"),
-    _make_ing("soyabean", ["सोयाबीन", "सोया", "soya", "soyabean", "soya chunks"], "Soya Chunks", "सोयाबीन बरी", "Soya Chunks", 50, "g", 345, 52.0, 20, 20, False, "quick"),
-    _make_ing("egg", ["अंडा", "अंडे", "anda", "ande", "egg", "eggs"], "Eggs", "अंडे", "Eggs (Ande)", 100, "g", 155, 13.0, 16, 16, False, "quick"),
+    _make_ing("suji", ["सूजी", "रवा", "suji", "sooji", "rava", "semolina"], "Semolina (Suji)", "सूजी (रवा)", "Suji (Rava)", 80, "g", 360, 12.0, 10, 18, False, "quick", role="main"),
+    _make_ing("poha", ["पोहा", "चिवड़ा", "poha", "chivda", "flattened rice"], "Flattened Rice (Poha)", "पोहा", "Poha", 80, "g", 350, 7.0, 12, 20, False, "quick", role="main"),
+    _make_ing("sabudana", ["साबूदाना", "sabudana", "sago", "tapioca"], "Sabudana (Sago)", "साबूदाना", "Sabudana", 80, "g", 358, 0.2, 14, 20, False, "quick", role="main"),
+    _make_ing("rice", ["चावल", "बासमती", "chawal", "rice", "basmati"], "Basmati Rice", "चावल", "Chawal (Rice)", 80, "g", 356, 7.0, 14, 20, False, "kirana", role="main"),
+    _make_ing("atta", ["आटा", "गेहूं", "atta", "aata", "wheat flour"], "Wheat Flour (Atta)", "गेहूं का आटा", "Atta (Wheat Flour)", 80, "g", 340, 12.0, 6, 15, False, "kirana", role="main"),
+    _make_ing("maida", ["मैदा", "maida", "all purpose flour"], "Refined Flour (Maida)", "मैदा", "Maida", 80, "g", 364, 10.0, 7, 15, False, "kirana", role="main"),
+    _make_ing("besan", ["बेसन", "besan", "gram flour"], "Gram Flour (Besan)", "बेसन", "Besan", 80, "g", 387, 22.0, 12, 18, False, "kirana", role="main"),
+    _make_ing("daliya", ["दलिया", "daliya", "dalia", "broken wheat"], "Broken Wheat (Daliya)", "दलिया", "Daliya", 80, "g", 342, 12.0, 10, 18, False, "kirana", role="main"),
+    _make_ing("oats", ["ओट्स", "oats"], "Rolled Oats", "ओट्स", "Oats", 60, "g", 389, 16.9, 22, 25, False, "quick", role="main"),
+    _make_ing("bread", ["ब्रेड", "पाव", "bread", "pav", "bun"], "Bread / Pav", "ब्रेड / पाव", "Bread / Pav", 100, "g", 265, 9.0, 15, 25, False, "quick", role="main"),
+    _make_ing("noodles", ["मैगी", "नूडल्स", "maggi", "noodles"], "Noodles / Maggi", "नूडल्स / मैगी", "Noodles / Maggi", 70, "g", 420, 8.5, 20, 15, False, "quick", role="main"),
+    # Special verb-guard ensures "namak daal do" never matches Dal (Lentils)
+    _make_ing("dal", ["दाल", "तुअर दाल", "अरहर दाल", "मूंग दाल", "मसूर दाल", "उड़द दाल", "चना दाल", "toor dal", "arhar dal", "moong dal", "masoor dal", "urad dal", "chana dal", "dal tadka", "dal fry", "lentil", "lentils", "dal", "daal"], "Dal (Lentils)", "दाल", "Dal (Lentils)", 80, "g", 343, 22.0, 18, 20, False, "kirana", role="main"),
+    _make_ing("rajma", ["राजमा", "rajma", "kidney beans"], "Rajma (Kidney Beans)", "राजमा", "Rajma", 80, "g", 333, 22.5, 18, 25, False, "kirana", role="main"),
+    _make_ing("chole", ["छोले", "काबुली चना", "चना", "chole", "chhole", "chana", "chickpeas"], "Chickpeas (Chole)", "छोले (चना)", "Chole / Chana", 80, "g", 364, 19.0, 18, 25, False, "kirana", role="main"),
+    _make_ing("peanuts", ["मूंगफली", "सींगदाना", "mungfali", "moongfali", "peanut", "peanuts", "singdana"], "Peanuts", "मूंगफली", "Moongfali (Peanuts)", 20, "g", 567, 25.8, 22, 15, False, "kirana", role="tadka"),
+    _make_ing("soyabean", ["सोयाबीन", "सोया", "soya", "soyabean", "soya chunks"], "Soya Chunks", "सोयाबीन बरी", "Soya Chunks", 50, "g", 345, 52.0, 20, 20, False, "quick", role="main"),
+    _make_ing("egg", ["अंडा", "अंडे", "anda", "ande", "egg", "eggs"], "Eggs", "अंडे", "Eggs (Ande)", 100, "g", 155, 13.0, 16, 16, False, "quick", role="main"),
 
     # --- Everyday Indian Vegetables ---
-    _make_ing("onion", ["प्याज", "प्याज़", "कांदा", "pyaz", "pyaaz", "onion", "onions", "kanda"], "Onion", "प्याज़", "Pyaz (Onion)", 80, "g", 40, 1.1, 6, 10, False, "sabzi"),
-    _make_ing("tomato", ["टमाटर", "tamatar", "tomato", "tomatoes"], "Tomato", "टमाटर", "Tamatar (Tomato)", 90, "g", 18, 0.9, 7, 10, False, "sabzi"),
-    _make_ing("potato", ["आलू", "aloo", "aaloo", "potato", "potatoes"], "Potato", "आलू", "Aloo (Potato)", 100, "g", 77, 2.0, 5, 10, False, "sabzi"),
-    _make_ing("peas", ["मटर", "matar", "peas"], "Green Peas", "हरी मटर", "Hari Matar", 40, "g", 81, 5.4, 14, 15, False, "sabzi"),
-    _make_ing("palak", ["पालक", "palak", "spinach"], "Spinach (Palak)", "पालक", "Palak (Spinach)", 150, "g", 23, 2.9, 10, 20, False, "sabzi"),
-    _make_ing("bhindi", ["भिंडी", "भिन्डी", "bhindi", "okra", "ladyfinger"], "Okra (Bhindi)", "भिंडी", "Bhindi", 150, "g", 33, 1.9, 10, 20, False, "sabzi"),
-    _make_ing("gobhi", ["गोभी", "फूलगोभी", "पत्तागोभी", "gobhi", "gobi", "cauliflower", "cabbage"], "Cauliflower / Cabbage", "गोभी", "Gobhi", 150, "g", 25, 1.9, 8, 20, False, "sabzi"),
-    _make_ing("capsicum", ["शिमला मिर्च", "शिमला", "shimla mirch", "shimla", "capsicum", "bell pepper"], "Capsicum (Shimla Mirch)", "शिमला मिर्च", "Shimla Mirch", 80, "g", 20, 0.9, 12, 15, False, "sabzi"),
-    _make_ing("lauki", ["लौकी", "घिया", "कद्दू", "lauki", "ghiya", "bottle gourd", "kaddu"], "Bottle Gourd (Lauki)", "लौकी / घिया", "Lauki (Ghiya)", 180, "g", 15, 0.6, 6, 15, False, "sabzi"),
-    _make_ing("baingan", ["बैंगन", "बैगन", "baingan", "baigan", "brinjal", "eggplant"], "Brinjal (Baingan)", "बैंगन", "Baingan", 150, "g", 25, 1.0, 8, 15, False, "sabzi"),
-    _make_ing("methi", ["मेथी", "methi", "fenugreek"], "Fenugreek (Methi)", "मेथी", "Methi", 50, "g", 49, 4.4, 12, 15, False, "sabzi"),
-    _make_ing("beans", ["बीन्स", "फली", "beans", "french beans"], "Green Beans", "हरी बीन्स", "Beans", 80, "g", 31, 1.8, 12, 15, False, "sabzi"),
-    _make_ing("corn", ["भुट्टा", "कॉर्न", "मक्का", "corn", "sweet corn", "makka"], "Sweet Corn", "स्वीट कॉर्न", "Sweet Corn", 60, "g", 86, 3.2, 18, 20, False, "quick"),
-    _make_ing("mushroom", ["मशरूम", "mushroom", "mushrooms"], "Mushrooms", "मशरूम", "Mushroom", 100, "g", 22, 3.1, 35, 45, False, "quick"),
-    _make_ing("ginger", ["अदरक", "adrak", "ginger"], "Ginger", "अदरक", "Adrak (Ginger)", 10, "g", 80, 1.8, 25, 10, False, "sabzi"),
-    _make_ing("garlic", ["लहसुन", "lahsun", "lehsun", "garlic"], "Garlic", "लहसुन", "Lahsun (Garlic)", 10, "g", 149, 6.4, 35, 10, False, "sabzi"),
-    _make_ing("chilli", ["हरी मिर्च", "लाल मिर्च", "मिर्च", "मिर्ची", "mirch", "mirchi", "chilli", "chili"], "Green/Red Chilli", "हरी / लाल मिर्च", "Hari / Lal Mirch", 5, "g", 40, 2.0, 20, 5, True, "sabzi"),
-    _make_ing("coriander", ["हरा धनिया", "धनिया पत्ता", "धनिया", "dhaniya", "dhania", "coriander"], "Coriander (Dhaniya)", "धनिया", "Dhaniya", 15, "g", 23, 2.1, 25, 10, False, "sabzi"),
-    _make_ing("curry_leaves", ["कड़ी पत्ता", "कढ़ी पत्ता", "मीठा नीम", "kari patta", "kadi patta", "curry leaves"], "Curry Leaves", "कड़ी पत्ता", "Kari Patta", 5, "g", 108, 6.0, 40, 5, False, "sabzi"),
-    _make_ing("mint", ["पुदीना", "pudina", "mint"], "Fresh Mint (Pudina)", "पुदीना", "Pudina (Mint)", 15, "g", 44, 3.3, 25, 10, False, "sabzi"),
-    _make_ing("lemon", ["नींबू", "nimbu", "neembu", "lemon"], "Lemon", "नींबू", "Nimbu (Lemon)", 15, "g", 29, 1.1, 20, 5, False, "sabzi"),
+    _make_ing("onion", ["प्याज", "प्याज़", "कांदा", "pyaz", "pyaaz", "onion", "onions", "kanda"], "Onion", "प्याज़", "Pyaz (Onion)", 80, "g", 40, 1.1, 6, 10, False, "sabzi", role="aromatic"),
+    _make_ing("tomato", ["टमाटर", "tamatar", "tomato", "tomatoes"], "Tomato", "टमाटर", "Tamatar (Tomato)", 90, "g", 18, 0.9, 7, 10, False, "sabzi", role="aromatic"),
+    _make_ing("potato", ["आलू", "aloo", "aaloo", "potato", "potatoes"], "Potato", "आलू", "Aloo (Potato)", 100, "g", 77, 2.0, 5, 10, False, "sabzi", role="main"),
+    _make_ing("peas", ["मटर", "matar", "peas"], "Green Peas", "हरी मटर", "Hari Matar", 40, "g", 81, 5.4, 14, 15, False, "sabzi", role="main"),
+    _make_ing("palak", ["पालक", "palak", "spinach"], "Spinach (Palak)", "पालक", "Palak (Spinach)", 150, "g", 23, 2.9, 10, 20, False, "sabzi", role="main"),
+    _make_ing("bhindi", ["भिंडी", "भिन्डी", "bhindi", "okra", "ladyfinger"], "Okra (Bhindi)", "भिंडी", "Bhindi", 150, "g", 33, 1.9, 10, 20, False, "sabzi", role="main"),
+    _make_ing("gobhi", ["गोभी", "फूलगोभी", "पत्तागोभी", "gobhi", "gobi", "cauliflower", "cabbage"], "Cauliflower / Cabbage", "गोभी", "Gobhi", 150, "g", 25, 1.9, 8, 20, False, "sabzi", role="main"),
+    _make_ing("capsicum", ["शिमला मिर्च", "शिमला", "shimla mirch", "shimla", "capsicum", "bell pepper"], "Capsicum (Shimla Mirch)", "शिमला मिर्च", "Shimla Mirch", 80, "g", 20, 0.9, 12, 15, False, "sabzi", role="main"),
+    _make_ing("lauki", ["लौकी", "घिया", "कद्दू", "lauki", "ghiya", "bottle gourd", "kaddu"], "Bottle Gourd (Lauki)", "लौकी / घिया", "Lauki (Ghiya)", 180, "g", 15, 0.6, 6, 15, False, "sabzi", role="main"),
+    _make_ing("baingan", ["बैंगन", "बैगन", "baingan", "baigan", "brinjal", "eggplant"], "Brinjal (Baingan)", "बैंगन", "Baingan", 150, "g", 25, 1.0, 8, 15, False, "sabzi", role="main"),
+    _make_ing("methi", ["मेथी", "methi", "fenugreek"], "Fenugreek (Methi)", "मेथी", "Methi", 50, "g", 49, 4.4, 12, 15, False, "sabzi", role="main"),
+    _make_ing("beans", ["बीन्स", "फली", "beans", "french beans"], "Green Beans", "हरी बीन्स", "Beans", 80, "g", 31, 1.8, 12, 15, False, "sabzi", role="main"),
+    _make_ing("corn", ["भुट्टा", "कॉर्न", "मक्का", "corn", "sweet corn", "makka"], "Sweet Corn", "स्वीट कॉर्न", "Sweet Corn", 60, "g", 86, 3.2, 18, 20, False, "quick", role="main"),
+    _make_ing("mushroom", ["मशरूम", "mushroom", "mushrooms"], "Mushrooms", "मशरूम", "Mushroom", 100, "g", 22, 3.1, 35, 45, False, "quick", role="main"),
+    _make_ing("ginger", ["अदरक", "adrak", "ginger"], "Ginger", "अदरक", "Adrak (Ginger)", 10, "g", 80, 1.8, 25, 10, False, "sabzi", role="aromatic"),
+    _make_ing("garlic", ["लहसुन", "lahsun", "lehsun", "garlic"], "Garlic", "लहसुन", "Lahsun (Garlic)", 10, "g", 149, 6.4, 35, 10, False, "sabzi", role="aromatic"),
+    _make_ing("chilli", ["हरी मिर्च", "लाल मिर्च", "मिर्च", "मिर्ची", "mirch", "mirchi", "chilli", "chili"], "Green/Red Chilli", "हरी / लाल मिर्च", "Hari / Lal Mirch", 5, "g", 40, 2.0, 20, 5, True, "sabzi", role="aromatic"),
+    _make_ing("coriander", ["हरा धनिया", "धनिया पत्ता", "धनिया", "dhaniya", "dhania", "coriander"], "Fresh Coriander (Dhaniya)", "हरा धनिया", "Hara Dhaniya", 15, "g", 23, 2.1, 25, 10, False, "sabzi", role="garnish"),
+    _make_ing("curry_leaves", ["कड़ी पत्ता", "कढ़ी पत्ता", "मीठा नीम", "kari patta", "kadi patta", "curry leaves"], "Curry Leaves", "कड़ी पत्ता", "Kadi Patta", 5, "g", 108, 6.0, 40, 5, False, "sabzi", role="tadka"),
+    _make_ing("mint", ["पुदीना", "pudina", "mint"], "Fresh Mint (Pudina)", "पुदीना", "Pudina (Mint)", 15, "g", 44, 3.3, 25, 10, False, "sabzi", role="garnish"),
+    _make_ing("lemon", ["नींबू", "nimbu", "neembu", "lemon"], "Lemon", "नींबू", "Nimbu (Lemon)", 15, "g", 29, 1.1, 20, 5, False, "sabzi", role="garnish"),
 
     # --- Oils, Spices, Beverages & Basics ---
-    _make_ing("oil", ["तेल", "रिफाइंड", "सरसों का तेल", "oil", "tel", "refined", "mustard oil"], "Cooking Oil", "कुकिंग तेल", "Cooking Oil", 10, "ml", 884, 0.0, 18, 10, True, "kirana"),
-    _make_ing("salt", ["नमक", "सेंधा नमक", "काला नमक", "namak", "salt"], "Salt", "नमक", "Namak (Salt)", 5, "g", 0, 0.0, 3, 5, True, "kirana"),
-    _make_ing("haldi", ["हल्दी", "haldi", "turmeric"], "Turmeric (Haldi)", "हल्दी पाउडर", "Haldi (Turmeric)", 2.5, "g", 312, 9.0, 35, 5, True, "kirana"),
-    _make_ing("jeera", ["जीरा", "jeera", "jira", "cumin"], "Cumin Seeds (Jeera)", "जीरा", "Jeera (Cumin)", 2.5, "g", 375, 18.0, 55, 5, True, "kirana"),
-    _make_ing("mustard", ["राई", "सरसों", "rai", "mustard seeds", "mustard"], "Mustard Seeds (Rai)", "राई", "Rai (Mustard)", 2.5, "g", 508, 26.0, 20, 5, True, "kirana"),
-    _make_ing("hing", ["हींग", "हिंग", "hing", "heeng", "asafoetida"], "Asafoetida (Hing)", "हींग", "Hing", 1, "g", 297, 4.0, 150, 5, True, "kirana"),
-    _make_ing("ajwain", ["अजवाइन", "अजवायन", "ajwain", "carom"], "Carom Seeds (Ajwain)", "अजवाइन", "Ajwain", 2.5, "g", 305, 16.0, 45, 5, True, "kirana"),
-    _make_ing("saunf", ["सौंफ", "saunf", "fennel"], "Fennel Seeds (Saunf)", "सौंफ", "Saunf", 5, "g", 345, 15.8, 45, 5, True, "kirana"),
-    _make_ing("garam_masala", ["गरम मसाला", "पाव भाजी मसाला", "चाट मसाला", "मसाला", "garam masala", "chaat masala", "masala"], "Garam Masala / Spices", "गरम मसाला", "Garam Masala", 5, "g", 379, 15.0, 80, 5, True, "kirana"),
-    _make_ing("amchur", ["अमचूर", "खटाई", "amchur", "amchoor", "dry mango"], "Dry Mango Powder (Amchur)", "अमचूर पाउडर", "Amchur Powder", 2.5, "g", 320, 3.0, 60, 5, True, "kirana"),
-    _make_ing("kasuri_methi", ["कसूरी मेथी", "kasuri methi", "kasoori methi"], "Kasuri Methi", "कसूरी मेथी", "Kasuri Methi", 5, "g", 323, 23.0, 90, 10, True, "kirana"),
-    _make_ing("elaichi", ["इलायची", "elaichi", "ilaychi", "cardamom"], "Cardamom (Elaichi)", "इलायची", "Elaichi", 2, "g", 311, 10.8, 250, 10, True, "kirana"),
-    _make_ing("kesar", ["केसर", "kesar", "saffron"], "Saffron (Kesar)", "केसर", "Kesar (Saffron)", 1, "g", 310, 11.0, 300, 25, False, "kirana"),
-    _make_ing("tea", ["चाय पत्ती", "चायपत्ती", "चाय", "chai patti", "tea leaves", "tea"], "Tea Leaves (Chai Patti)", "चाय पत्ती", "Chai Patti", 10, "g", 10, 0.0, 55, 10, True, "kirana"),
-    _make_ing("sev", ["रतलामी सेव", "आलू भुजिया", "भुजिया", "नमकीन", "ratlami sev", "bhujia", "namkeen"], "Sev / Namkeen", "सेव / नमकीन", "Ratlami Sev / Namkeen", 25, "g", 520, 12.0, 30, 15, False, "quick"),
-    _make_ing("water", ["पानी", "paani", "pani", "water"], "Water", "पानी", "Paani (Water)", 250, "ml", 0, 0.0, 0, 0, True, "kitchen", skip_grocery=True),
+    _make_ing("oil", ["तेल", "रिफाइंड", "सरसों का तेल", "oil", "tel", "refined", "mustard oil"], "Cooking Oil", "कुकिंग तेल", "Cooking Oil", 10, "ml", 884, 0.0, 18, 10, True, "kirana", role="fat"),
+    _make_ing("salt", ["नमक", "सेंधा नमक", "काला नमक", "namak", "salt"], "Salt", "नमक", "Namak (Salt)", 5, "g", 0, 0.0, 3, 5, True, "kirana", role="spice"),
+    _make_ing("haldi", ["हल्दी", "haldi", "turmeric"], "Turmeric (Haldi)", "हल्दी पाउडर", "Haldi (Turmeric)", 2.5, "g", 312, 9.0, 35, 5, True, "kirana", role="spice"),
+    _make_ing("jeera", ["जीरा", "jeera", "jira", "cumin"], "Cumin Seeds (Jeera)", "जीरा", "Jeera (Cumin)", 2.5, "g", 375, 18.0, 55, 5, True, "kirana", role="tadka"),
+    _make_ing("mustard", ["राई", "सरसों", "rai", "mustard seeds", "mustard"], "Mustard Seeds (Rai)", "राई", "Rai (Mustard)", 2.5, "g", 508, 26.0, 20, 5, True, "kirana", role="tadka"),
+    _make_ing("hing", ["हींग", "हिंग", "hing", "heeng", "asafoetida"], "Asafoetida (Hing)", "हींग", "Hing", 1, "g", 297, 4.0, 150, 5, True, "kirana", role="tadka"),
+    _make_ing("ajwain", ["अजवाइन", "अजवायन", "ajwain", "carom"], "Carom Seeds (Ajwain)", "अजवाइन", "Ajwain", 2.5, "g", 305, 16.0, 45, 5, True, "kirana", role="tadka"),
+    _make_ing("saunf", ["सौंफ", "saunf", "fennel"], "Fennel Seeds (Saunf)", "सौंफ", "Saunf", 5, "g", 345, 15.8, 45, 5, True, "kirana", role="tadka"),
+    _make_ing("garam_masala", ["गरम मसाला", "पाव भाजी मसाला", "चाट मसाला", "मसाला", "garam masala", "chaat masala", "masala"], "Garam Masala / Spices", "गरम मसाला", "Garam Masala", 5, "g", 379, 15.0, 80, 5, True, "kirana", role="spice"),
+    _make_ing("amchur", ["अमचूर", "खटाई", "amchur", "amchoor", "dry mango"], "Dry Mango Powder (Amchur)", "अमचूर पाउडर", "Amchur Powder", 2.5, "g", 320, 3.0, 60, 5, True, "kirana", role="spice"),
+    _make_ing("kasuri_methi", ["कसूरी मेथी", "kasuri methi", "kasoori methi"], "Kasuri Methi", "कसूरी मेथी", "Kasuri Methi", 5, "g", 323, 23.0, 90, 10, True, "kirana", role="garnish"),
+    _make_ing("elaichi", ["इलायची", "elaichi", "ilaychi", "cardamom"], "Cardamom (Elaichi)", "इलायची", "Elaichi", 2, "g", 311, 10.8, 250, 10, True, "kirana", role="garnish"),
+    _make_ing("kesar", ["केसर", "kesar", "saffron"], "Saffron (Kesar)", "केसर", "Kesar (Saffron)", 1, "g", 310, 11.0, 300, 25, False, "kirana", role="garnish"),
+    _make_ing("tea", ["चाय पत्ती", "चायपत्ती", "चाय", "chai patti", "tea leaves", "tea"], "Tea Leaves (Chai Patti)", "चाय पत्ती", "Chai Patti", 10, "g", 10, 0.0, 55, 10, True, "kirana", role="main"),
+    _make_ing("sev", ["रतलामी सेव", "आलू भुजिया", "भुजिया", "नमकीन", "ratlami sev", "bhujia", "namkeen"], "Sev / Namkeen", "सेव / नमकीन", "Ratlami Sev / Namkeen", 25, "g", 520, 12.0, 30, 15, False, "quick", role="garnish"),
+    _make_ing("water", ["पानी", "paani", "pani", "water"], "Water", "पानी", "Paani (Water)", 250, "ml", 0, 0.0, 0, 0, True, "kitchen", skip_grocery=True, role="liquid"),
 ]
+
+# Verb helpers that prove Hinglish "dal"/"daal" means "add/put", NOT Lentils
+_DAL_VERB_FOLLOWERS = (
+    r"(?:do|de|dena|dijiye|dije|kar|ke|lo|lein|le|diya|diye|na|ne|te|ti|"
+    r"rahe|raha|rahi|enge|unga|ungi|ke\s+baad)"
+)
+
+
+def _find_keyword_positions(text_lower, kw, ing_id=None):
+    """Finds valid match positions while blocking 'namak daal do' -> Dal false positives."""
+    positions = []
+    for m in re.finditer(rf"{_WB_L}{re.escape(kw)}{_WB_R}", text_lower):
+        if ing_id == "dal" and kw in ("dal", "daal"):
+            after = text_lower[m.end(): m.end() + 18].lstrip()
+            if re.match(rf"^(?:{_DAL_VERB_FOLLOWERS}){_WB_R}", after):
+                continue
+        positions.append(m.start())
+    return positions
+
+
+def _has_word(text, kw, ing_id=None):
+    return len(_find_keyword_positions(text, kw, ing_id=ing_id)) > 0
 
 
 # ==========================================
-# 2. SMART UNIVERSAL DISH DETECTION (22+ INDIAN DISHES)
+# 2. SMART UNIVERSAL DISH DETECTION (FALSE-POSITIVE FREE)
 # ==========================================
 COMBO_DISH_RULES = [
     ("Gajar Halwa", ["gajar", "gaajar", "गाजर", "carrot"], ["doodh", "दूध", "milk", "cheeni", "चीनी", "sugar", "khoya", "खोया", "mawa", "halwa", "हलवा", "ghee", "घी"]),
@@ -132,9 +149,9 @@ COMBO_DISH_RULES = [
     ("Rice Kheer", ["chawal", "चावल", "rice"], ["doodh", "दूध", "milk", "cheeni", "चीनी", "kheer", "खीर"]),
     ("Sevaiyan Kheer", ["sevai", "sevaiyan", "सेवई", "सेवइयां", "vermicelli"], ["doodh", "दूध", "milk", "cheeni", "चीनी"]),
     ("Suji Halwa", ["suji", "sooji", "rava", "सूजी", "रवा"], ["cheeni", "चीनी", "sugar", "halwa", "हलवा", "gud", "गुड़"]),
-    ("Suji Upma", ["suji", "sooji", "rava", "सूजी", "रवा"], ["rai", "राई", "kari patta", "कड़ी पत्ता", "pyaz", "प्याज़", "namak", "नमक", "upma", "उपमा"]),
+    ("Suji Upma", ["suji", "sooji", "rava", "सूजी", "रवा"], ["rai", "राई", "kari patta", "kadi patta", "कड़ी पत्ता", "pyaz", "प्याज़", "namak", "नमक", "upma", "उपमा"]),
     ("Sabudana Khichdi", ["sabudana", "साबूदाना", "sago"], ["moongfali", "mungfali", "मूंगफली", "aloo", "आलू", "jeera", "जीरा", "khichdi", "खिचड़ी"]),
-    ("Dal Khichdi", ["dal", "दाल"], ["chawal", "चावल", "rice", "khichdi", "खिचड़ी"]),
+    ("Dal Khichdi", ["दाल", "toor dal", "moong dal", "arhar dal"], ["chawal", "चावल", "rice", "khichdi", "खिचड़ी"]),
     ("Besan Chilla", ["besan", "बेसन"], ["pyaz", "प्याज़", "tamatar", "टमाटर", "chilla", "चीला", "cheela"]),
     ("Kadhi Pakoda", ["besan", "बेसन"], ["dahi", "दही", "curd", "kadhi", "कढ़ी"]),
     ("Aloo Paratha", ["atta", "आटा", "paratha", "पराठा"], ["aloo", "आलू", "potato"]),
@@ -144,7 +161,7 @@ SINGLE_DISH_SIGNATURES = [
     ("Gajar Halwa", ["gajar halwa", "गाजर का हलवा", "गाजर हलवा", "halwa", "हलवा"]),
     ("Indori Poha", ["poha", "पोहा", "chivda", "चिवड़ा"]),
     ("Suji Upma", ["upma", "उपमा", "suji", "सूजी", "rava", "रवा"]),
-    ("Kadhai Paneer", ["paneer", "पनीर"]),
+    ("Kadhai Paneer", ["kadhai paneer", "कड़ाही पनीर", "paneer", "पनीर"]),
     ("Chole Masala", ["chole", "chhole", "छोले", "काबुली चना"]),
     ("Rajma Chawal", ["rajma", "राजमा"]),
     ("Bhindi Masala", ["bhindi", "भिंडी", "okra"]),
@@ -152,34 +169,30 @@ SINGLE_DISH_SIGNATURES = [
     ("Baingan Bharta", ["baingan", "बैंगन", "brinjal"]),
     ("Pav Bhaji", ["pav bhaji", "पाव भाजी"]),
     ("Veg Pulao / Biryani", ["biryani", "बिरयानी", "pulao", "पुलाव"]),
-    ("Dal Tadka", ["dal", "daal", "दाल", "toor", "moong", "तुअर", "मूंग"]),
+    ("Dal Tadka", ["dal tadka", "dal fry", "दाल तड़का", "दाल", "toor dal", "moong dal", "arhar dal", "masoor dal", "तुअर दाल", "मूंग दाल"]),
     ("Masala Maggi / Noodles", ["maggi", "मैगी", "noodles", "नूडल्स"]),
     ("Egg Bhurji / Omelette", ["omelette", "bhurji", "अंडा", "अंडे", "egg"]),
-    ("Masala Chai", ["chai", "चाय", "tea"]),
+    ("Masala Chai", ["masala chai", "chai patti", "चाय पत्ती", "chai", "चाय"]),
 ]
 
 
-def _has_word(text, kw):
-    """Exact word boundary ke saath keyword check (taaki 'ड्राई' me 'राई' na mile)."""
-    return re.search(rf"{_WB_L}{re.escape(kw)}{_WB_R}", text) is not None
-
-
 def detect_dish_from_text(transcript_text, fallback_dish="Home Recipe"):
-    """Kisi bhi Indian recipe ke text se accurately dish pehchanega."""
+    """Kisi bhi Indian recipe ke text se accurately dish pehchanega (false positives fixed)."""
     text = (transcript_text or "").lower()
     if not text.strip():
         return fallback_dish
 
-    # Step 1: Multi-ingredient combo rules (high accuracy)
     for dish_name, group_a, group_b in COMBO_DISH_RULES:
         if any(_has_word(text, a) for a in group_a) and any(_has_word(text, b) for b in group_b):
             return dish_name
 
-    # Step 2: Single signature scoring
     best_dish = None
     best_score = 0
     for dish_name, keywords in SINGLE_DISH_SIGNATURES:
-        score = sum(1 for kw in keywords if _has_word(text, kw))
+        score = sum(
+            1 for kw in keywords
+            if _has_word(text, kw, ing_id="dal" if dish_name == "Dal Tadka" else None)
+        )
         if score > best_score:
             best_score = score
             best_dish = dish_name
@@ -188,13 +201,13 @@ def detect_dish_from_text(transcript_text, fallback_dish="Home Recipe"):
 
 
 # ==========================================
-# 3. ANDAAZ -> EXACT GRAMS CONVERTER (HINDI + HINGLISH + ENGLISH SAFE)
+# 3. ANDAAZ -> EXACT GRAMS CONVERTER (NO VERB CORRUPTION)
 # ==========================================
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 WORD_TO_NUM = {
     "aadha": 0.5, "aadhi": 0.5, "half": 0.5, "आधा": 0.5, "आधी": 0.5,
-    "ek": 1.0, "one": 1.0, "a": 1.0, "एक": 1.0,
+    "ek": 1.0, "one": 1.0, "एक": 1.0,
     "dedh": 1.5, "डेढ़": 1.5,
     "do": 2.0, "two": 2.0, "दो": 2.0,
     "teen": 3.0, "three": 3.0, "तीन": 3.0,
@@ -207,6 +220,23 @@ _QTY_ALT = (
     r"\d+(?:\.\d+)?|aadha|aadhi|half|ek|one|dedh|do|two|teen|three|"
     r"char|chaar|four|paanch|panch|five|chhe|six|"
     r"आधा|आधी|एक|डेढ़|दो|तीन|चार|पांच|पाँच|छह"
+)
+
+_NON_WEIGHT_FOLLOWERS = {
+    "pakao", "pakne", "pakayein", "paka", "bhuno", "bhoon", "bhoono", "garam",
+    "thanda", "der", "time", "soft", "golden", "brown", "mix", "chalao", "rakh",
+    "rakho", "hone", "cook", "roast", "fry", "simmer", "boil", "wait", "let",
+    "zyada", "kam", "aur", "saaf", "halka", "crispy", "dry", "sookhne", "sookh",
+    "पकने", "पकाएं", "पकाओ", "भूनो", "भूनें", "गरम", "ठंडा", "देर", "मिलाएं",
+    "चलाएं", "नरम", "सुनहरा", "सूखने", "होने", "रख", "ज्यादा", "कम", "और",
+}
+
+_DO_VERB_PRECEDERS = {"daal", "dal", "kar", "rakh", "hone", "pakne", "chod", "chhod", "band", "mila", "bhoon"}
+
+# Clause boundaries so quantity from one ingredient NEVER bleeds into the next ingredient
+_CLAUSE_SPLIT_RE = re.compile(
+    rf"[,.;:!?\n।]|{_WB_L}(?:aur|and|ya|or|phir|fir|then|with|और|एवं|तथा|फिर|व){_WB_R}",
+    flags=re.IGNORECASE,
 )
 
 
@@ -227,23 +257,39 @@ def _parse_qty_token(token):
         return 1.0
 
 
+def _capitalize_first(sentence):
+    if not sentence:
+        return ""
+    return sentence[0].upper() + sentence[1:]
+
+
 def convert_andaaz_in_instructions(text, servings=1, language="Hinglish"):
     """
-    Instructions ke andar har 'thoda sa', 'thode', 'ek katori', 'ek mutthi',
-    'ek chammach', 'chutki bhar', 'swad anusar' ko exact gram/ml me convert karega.
+    Safely replaces ingredient andaaz quantities with exact grams/ml
+    WITHOUT corrupting verbs like 'thoda pakne do' or 'thoda bhuno'.
     """
     if not text or not text.strip():
         return ""
 
     out = text.translate(DEVANAGARI_DIGITS)
 
+    thoda_pat = rf"{_WB_L}(?:thoda\s*sa|thodi\s*si|thode\s*se|thoda|thodi|thode|a\s+little|little\s+bit|थोड़ा\s*सा|थोड़ी\s*सी|थोड़े\s*से|थोड़ा|थोड़ी|थोड़े){_WB_R}(\s+)([A-Za-z\u0900-\u097F]+)"
+    thoda_tpl = {
+        "English": "{v} g (1/2 tsp)",
+        "Hindi": "{v} ग्राम (1/2 चम्मच)",
+        "Hinglish": "{v} g (1/2 tsp)",
+    }.get(language, "{v} g (1/2 tsp)")
+
+    def _repl_thoda(m):
+        next_word = m.group(2).strip().lower()
+        if next_word in _NON_WEIGHT_FOLLOWERS:
+            return m.group(0)
+        val = _fmt_num(2.5 * servings)
+        return f"{thoda_tpl.format(v=val)}{m.group(1)}{m.group(2)}"
+
+    out = re.sub(thoda_pat, _repl_thoda, out, flags=re.IGNORECASE)
+
     unit_rules = [
-        (
-            rf"{_WB_L}(?:thoda\s*sa|thodi\s*si|thode\s*se|thoda|thodi|thode|a\s+little|little\s+bit|थोड़ा\s*सा|थोड़ी\s*सी|थोड़े\s*से|थोड़ा|थोड़ी|थोड़े){_WB_R}",
-            2.5,
-            {"English": "{v} g (1/2 tsp)", "Hindi": "{v} ग्राम (1/2 चम्मच)", "Hinglish": "{v} g (1/2 tsp)"},
-            False,
-        ),
         (
             rf"{_WB_L}(?:chutki\s*bhar|ek\s+chutki|a\s+pinch\s+of|pinch\s+of|chutki|चुटकी\s*भर|एक\s+चुटकी|चुटकी){_WB_R}",
             1.0,
@@ -253,7 +299,7 @@ def convert_andaaz_in_instructions(text, servings=1, language="Hinglish"):
         (
             rf"{_WB_L}(?:swad\s*anusar|swadanusar|to\s+taste|स्वादानुसार|स्वाद\s*अनुसार){_WB_R}",
             5.0,
-            {"English": "{v} g (1 tsp, to taste)", "Hindi": "{v} ग्राम (1 चम्मच, स्वादानुसार)", "Hinglish": "{v} g (1 tsp, swad anusar)"},
+            {"English": "{v} g (to taste)", "Hindi": "{v} ग्राम (स्वादानुसार)", "Hinglish": "{v} g (swad anusar)"},
             False,
         ),
         (
@@ -302,7 +348,7 @@ def convert_andaaz_in_instructions(text, servings=1, language="Hinglish"):
 
 
 # ==========================================
-# 4. UNKNOWN-INGREDIENT AUTO CATCHER (ANY DISH SUPPORT!)
+# 4. UNKNOWN-INGREDIENT AUTO CATCHER
 # ==========================================
 NON_INGREDIENT_WORDS = {
     "aur", "or", "and", "ya", "daal", "daalo", "dalo", "dal", "dale", "daalein",
@@ -331,10 +377,6 @@ UNKNOWN_UNIT_GRAMS = {
 
 
 def _catch_unknown_ingredients(text, already_matched_keywords, servings=1):
-    """
-    Agar user koi aisa ingredient bole jo 60+ DB me nahi hai (jaise '1 katori makhana'
-    ya '2 chammach til'), to use automatically Grams + Grocery me catch karega.
-    """
     if not text or not text.strip():
         return [], []
 
@@ -377,6 +419,8 @@ def _catch_unknown_ingredients(text, already_matched_keywords, servings=1):
             "andaaz": andaaz_label,
             "grams": grams_str,
             "calories": est_cals,
+            "_role": "main",
+            "_names": {"English": display_name, "Hindi": display_name, "Hinglish": display_name},
         })
         extra_grocery.append({
             "Item": display_name,
@@ -390,186 +434,308 @@ def _catch_unknown_ingredients(text, already_matched_keywords, servings=1):
 
 
 # ==========================================
-# 5. 3-LANGUAGE SCRIPT + VOICE + STEPS GENERATOR
+# 5. GRAMMAR-PERFECT 3-LANGUAGE RECIPE BUILDER
 # ==========================================
-DEVANAGARI_WORD_HINTS = {
-    "गाजर": "gajar", "हलवा": "halwa", "दूध": "doodh", "घी": "ghee", "चीनी": "cheeni",
-    "शक्कर": "shakkar", "खोया": "khoya", "मावा": "mawa", "इलायची": "elaichi",
-    "मलाई": "malai", "केसर": "kesar", "काजू": "kaju", "बादाम": "badam", "किशमिश": "kishmish",
-    "सूजी": "suji", "पोहा": "poha", "तेल": "tel", "प्याज़": "pyaz", "प्याज": "pyaz",
-    "टमाटर": "tamatar", "आलू": "aloo", "मटर": "matar", "मूंगफली": "moongfali",
-    "पनीर": "paneer", "पालक": "palak", "भिंडी": "bhindi", "गोभी": "gobhi", "लौकी": "lauki",
-    "छोले": "chole", "साबूदाना": "sabudana", "बेसन": "besan", "दही": "dahi",
-    "राजमा": "rajma", "चावल": "chawal", "दाल": "dal", "आटा": "atta", "नमक": "namak",
-    "हल्दी": "haldi", "जीरा": "jeera", "राई": "rai", "हींग": "hing", "मिर्च": "mirch",
-    "धनिया": "dhaniya", "अदरक": "adrak", "लहसुन": "lahsun", "नींबू": "nimbu",
-    "पानी": "paani", "कड़ाही": "kadhai", "कढ़ाई": "kadhai", "कुकर": "cooker",
-    "प्रेशर": "pressure", "ढक्कन": "dhakkan", "सिटी": "seeti", "सीटी": "seeti",
-    "किलो": "kilo", "चम्मच": "chammach", "कटोरी": "katori", "गिलास": "glass",
-    "मुट्ठी": "mutthi", "चुटकी": "chutki", "ग्राम": "gram", "मिली": "ml",
-    "थोड़ा": "thoda", "थोड़ी": "thodi", "थोड़े": "thode", "डालो": "daalo",
-    "डालें": "daalein", "डालकर": "daal kar", "पकाओ": "pakao", "पकाएं": "pakayein",
-    "भूनो": "bhuno", "मिलाओ": "milao", "गरम": "garam", "धीमी": "dheemi",
-    "आंच": "aanch", "पर": "par", "में": "me", "और": "aur", "लो": "lo",
-    "तैयार": "taiyaar", "स्वादानुसार": "swad anusar", "कद्दूकस": "kaddukas",
-}
-
-DEV_CHAR_MAP = {
-    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au",
-    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh",
-    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
-    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l", "व": "v",
-    "श": "sh", "ष": "sh", "स": "s", "ह": "h", "ड़": "r", "ढ़": "rh", "़": "",
-    "ा": "a", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au",
-    "ं": "n", "ँ": "n", "्": "", "।": ".",
-}
-
-
-def _devanagari_to_hinglish(text):
-    if not text or not re.search(r"[\u0900-\u097F]", text):
-        return text
-    out = text
-    for hi_word, rom_word in DEVANAGARI_WORD_HINTS.items():
-        out = out.replace(hi_word, rom_word)
-    return "".join(DEV_CHAR_MAP.get(ch, ch) for ch in out)
-
-
-def _split_for_translation(text, max_len=450):
-    """Lambe recipe text ko safe 450-char chunks me todta hai taaki API fail na ho."""
-    sentences = re.split(r"(?<=[.।\n!?])\s+", text.strip())
-    chunks, current = [], ""
-    for sent in sentences:
-        if not sent:
-            continue
-        if len(current) + len(sent) + 1 <= max_len:
-            current = f"{current} {sent}".strip()
-        else:
-            if current:
-                chunks.append(current)
-            # Agar ek hi sentence bahut lamba ho (jaise speech bina full-stop ke)
-            if len(sent) > max_len:
-                words = sent.split()
-                temp = ""
-                for w in words:
-                    if len(temp) + len(w) + 1 <= max_len:
-                        temp = f"{temp} {w}".strip()
-                    else:
-                        if temp:
-                            chunks.append(temp)
-                        temp = w
-                current = temp
-            else:
-                current = sent
-    if current:
-        chunks.append(current)
-    return chunks or [text[:max_len]]
-
-
-def _translate_via_gtx(chunk, target_lang):
-    """Layer 1: Direct Google gtx endpoint (built-in urllib, zyada stable)."""
-    params = urllib.parse.urlencode({
-        "client": "gtx",
-        "sl": "auto",
-        "tl": target_lang,
-        "dt": "t",
-        "q": chunk,
-    })
-    url = f"https://translate.googleapis.com/translate_a/single?{params}"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=6) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    translated = "".join(seg[0] for seg in data[0] if seg and seg[0])
-    return translated.strip()
-
-
-def _translate_via_mymemory(chunk, target_lang):
-    """Layer 2: Free MyMemoryTranslator backup (agar Google rate-limit ho)."""
-    from deep_translator import MyMemoryTranslator
-
-    has_dev = bool(re.search(r"[\u0900-\u097F]", chunk))
-    if target_lang == "en":
-        src, dst = ("hi-IN", "en-GB") if has_dev else ("hi-IN", "en-GB")
-    else:
-        src, dst = ("en-GB", "hi-IN")
-    return MyMemoryTranslator(source=src, target=dst).translate(chunk)
-
-
-def _offline_english_fallback(text):
-    """Layer 3: Offline fallback — agar dono API blocked hon to bhi readable English de."""
-    hi_to_en = {
-        "गाजर": "carrots", "हलवा": "halwa", "दूध": "milk", "मलाई": "cream",
-        "घी": "ghee", "चीनी": "sugar", "शक्कर": "sugar", "खोया": "khoya",
-        "मावा": "mawa", "केसर": "saffron", "इलायची": "cardamom", "काजू": "cashews",
-        "बादाम": "almonds", "किशमिश": "raisins", "सूजी": "semolina", "पोहा": "poha",
-        "तेल": "oil", "नमक": "salt", "हल्दी": "turmeric", "जीरा": "cumin",
-        "राई": "mustard seeds", "प्याज": "onion", "प्याज़": "onion", "टमाटर": "tomato",
-        "आलू": "potato", "मटर": "peas", "पनीर": "paneer", "पानी": "water",
-        "प्रेशर कुकर": "pressure cooker", "कुकर": "cooker", "कड़ाही": "kadhai",
-        "ढक्कन": "lid", "सिटी": "whistle", "सीटी": "whistle", "किलो": "kg",
-        "ग्राम": "g", "मिली": "ml", "चम्मच": "tsp", "कटोरी": "bowl",
-        "काट लेना है": "chop into pieces", "डाल दीजिए": "add", "डालेंगे": "add",
-        "डालकर": "add and", "डालें": "add", "डालो": "add", "पकाएं": "cook",
-        "पकाओ": "cook", "भूनो": "roast", "मिलाएं": "mix", "मिलाओ": "mix",
-        "मिक्स कर लीजिए": "mix well", "धीमी आंच पर": "on low flame",
-        "लो फ्लेम पर": "on low flame", "पिघलने पर": "once melted",
-        "सॉफ्ट हो चुके हैं": "have become soft", "और": "and", "में": "in",
-        "पर": "on", "अब": "Now", "फिर": "then",
-    }
-    out = text
-    for hi_k in sorted(hi_to_en.keys(), key=len, reverse=True):
-        out = out.replace(hi_k, hi_to_en[hi_k])
-    return _devanagari_to_hinglish(out)
-
-
-def _safe_translate(text, target_lang):
-    """3-Layer cached translator: gtx API -> MyMemory -> Offline Kitchen Fallback."""
-    if not text or not text.strip():
+def _fmt_list(items, conj="and"):
+    if not items:
         return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} {conj} {items[1]}"
+    return ", ".join(items[:-1]) + f", {conj} {items[-1]}"
 
-    # Smart skip: text pehle se Devanagari Hindi me hai to Hindi->Hindi API call mat karo
-    has_devanagari = bool(re.search(r"[\u0900-\u097F]", text))
-    if target_lang == "hi" and has_devanagari:
-        return text.strip()
 
-    cache_key = (target_lang, text)
-    if cache_key in _TRANSLATE_CACHE:
-        return _TRANSLATE_CACHE[cache_key]
+def _grams_for_lang(grams_str, lang):
+    if lang == "Hindi":
+        return grams_str.replace(" ml", " मिली").replace(" g", " ग्राम")
+    return grams_str
 
-    chunks = _split_for_translation(text, max_len=450)
-    translated_parts = []
 
-    for chunk in chunks:
-        part_out = None
-        # Layer 1: Direct gtx endpoint
-        try:
-            res = _translate_via_gtx(chunk, target_lang)
-            if res:
-                part_out = res
-        except Exception:
-            pass
+def _detect_cooking_context(raw_text, dish_name, matched_items):
+    low = (raw_text or "").lower()
+    dish_low = (dish_name or "").lower()
+    ids = {item["id"] for item in matched_items}
 
-        # Layer 2: MyMemory fallback
-        if not part_out:
-            try:
-                res = _translate_via_mymemory(chunk, target_lang)
-                if res and "MYMEMORY WARNING" not in res.upper():
-                    part_out = res.strip()
-            except Exception:
-                pass
+    uses_cooker = any(_has_word(low, w) for w in ["cooker", "pressure cooker", "कुकर", "प्रेशर कुकर", "seeti", "सीटी", "सिटी", "whistle"])
+    uses_tawa = (
+        any(_has_word(low, w) for w in ["tawa", "तवा", "paratha", "पराठा", "chilla", "चीला", "roti", "रोटी"])
+        or any(w in dish_low for w in ["paratha", "chilla", "dosa", "roti", "omelette"])
+    )
+    is_sweet = (
+        any(w in dish_low for w in ["halwa", "kheer", "ladoo", "barfi", "sweet", "sheera", "payasam"])
+        or (bool(ids & {"sugar", "jaggery", "khoya", "sevaiyan"}) and not bool(ids & {"onion", "tomato", "salt", "haldi", "jeera"}))
+    )
+    is_chai = "chai" in dish_low or "tea" in dish_low or "tea" in ids
+    has_soak_or_wash = any(_has_word(low, w) for w in ["dho", "wash", "soak", "bheego", "bhigo", "धो", "भिगो", "भीगे"]) or bool(ids & {"poha", "sabudana", "rajma", "chole"})
+    has_grate = any(_has_word(low, w) for w in ["kaddukas", "grate", "कद्दूकस", "ghis", "घिस"]) or ("gajar" in ids and is_sweet)
+    has_dry_roast = any(_has_word(low, w) for w in ["dry roast", "bhoon", "bhuno", "roast", "भून", "रोस्ट"]) or ("suji" in ids)
 
-        # Layer 3: Offline readable fallback (taaki English mode me pure Hindi na atke)
-        if not part_out:
-            part_out = _offline_english_fallback(chunk) if target_lang == "en" else chunk
+    return {
+        "uses_cooker": uses_cooker,
+        "uses_tawa": uses_tawa,
+        "is_sweet": is_sweet,
+        "is_chai": is_chai,
+        "has_soak_or_wash": has_soak_or_wash,
+        "has_grate": has_grate,
+        "has_dry_roast": has_dry_roast,
+    }
 
-        translated_parts.append(part_out)
 
-    result = " ".join(translated_parts).strip()
-    _TRANSLATE_CACHE[cache_key] = result
-    return result
+def _build_structured_steps(dish_name, matched_items, raw_text, servings=1):
+    """
+    Constructs clean, natural, grammatically verified step-by-step instructions
+    in English, Hindi, and Hinglish using exact detected ingredients & scaled grams.
+    """
+    ctx = _detect_cooking_context(raw_text, dish_name, matched_items)
+
+    def _by_role(role):
+        return [it for it in matched_items if it["role"] == role]
+
+    def _fmt_ing_group(items, lang):
+        return [f"{_grams_for_lang(it['grams'], lang)} {it['names'].get(lang, it['names']['English'])}" for it in items]
+
+    fats = _by_role("fat")
+    tadkas = _by_role("tadka")
+    aromatics = _by_role("aromatic")
+    mains = _by_role("main")
+    liquids = _by_role("liquid")
+    spices = _by_role("spice")
+    sweets = _by_role("sweet")
+    garnishes = _by_role("garnish")
+
+    en_steps, hi_steps, hing_steps = [], [], []
+
+    if ctx["uses_cooker"]:
+        vessel = {"English": "a pressure cooker", "Hindi": "प्रेशर कुकर", "Hinglish": "Pressure cooker"}
+    elif ctx["uses_tawa"]:
+        vessel = {"English": "a hot tawa (griddle)", "Hindi": "गरम तवे", "Hinglish": "Garam tawa"}
+    else:
+        vessel = {"English": "a heavy-bottomed kadhai (pan)", "Hindi": "कड़ाही", "Hinglish": "Kadhai"}
+
+    # --- SPECIAL CASE 1: MASALA CHAI ---
+    if ctx["is_chai"]:
+        liq_en = _fmt_list(_fmt_ing_group(liquids, "English")) or f"{_fmt_num(150 * servings)} ml Water and {_fmt_num(150 * servings)} ml Milk"
+        liq_hi = _fmt_list(_fmt_ing_group(liquids, "Hindi"), "और") or f"{_fmt_num(150 * servings)} मिली पानी और {_fmt_num(150 * servings)} मिली दूध"
+        liq_hing = _fmt_list(_fmt_ing_group(liquids, "Hinglish"), "aur") or f"{_fmt_num(150 * servings)} ml paani aur {_fmt_num(150 * servings)} ml doodh"
+
+        main_en = _fmt_list(_fmt_ing_group(mains + aromatics + sweets + garnishes, "English"))
+        main_hi = _fmt_list(_fmt_ing_group(mains + aromatics + sweets + garnishes, "Hindi"), "और")
+        main_hing = _fmt_list(_fmt_ing_group(mains + aromatics + sweets + garnishes, "Hinglish"), "aur")
+
+        en_steps = [
+            f"Bring {liq_en} to a gentle boil in a saucepan over medium heat.",
+            f"Add {main_en or 'tea leaves, crushed ginger, cardamom, and sugar'} and simmer for 4 to 5 minutes until rich and aromatic.",
+            f"Strain the {dish_name} into cups and serve piping hot.",
+        ]
+        hi_steps = [
+            f"एक पैन में मध्यम आंच पर {liq_hi} डालकर हल्का उबाल आने दें।",
+            f"अब इसमें {main_hi or 'चाय पत्ती, कुटा हुआ अदरक, इलायची और चीनी'} डालकर 4 से 5 मिनट तक धीमी आंच पर उबालें।",
+            f"गरमा-गरम {dish_name} को छानकर कप में परोसें।",
+        ]
+        hing_steps = [
+            f"Ek pan mein medium aanch par {liq_hing} daal kar halka ubaal aane dein.",
+            f"Ab isme {main_hing or 'chai patti, adrak, elaichi aur cheeni'} daal kar 4 se 5 minute dheemi aanch par ubaalein.",
+            f"Garma-garam {dish_name} chhaan kar cups mein paros dein.",
+        ]
+        return {"English": en_steps, "Hindi": hi_steps, "Hinglish": hing_steps}
+
+    # --- SPECIAL CASE 2: SWEETS (GAJAR HALWA, SUJI HALWA, KHEER) ---
+    if ctx["is_sweet"]:
+        fat_en = _fmt_list(_fmt_ing_group(fats, "English")) or f"{_fmt_num(10 * servings)} g Desi Ghee"
+        fat_hi = _fmt_list(_fmt_ing_group(fats, "Hindi"), "और") or f"{_fmt_num(10 * servings)} ग्राम देसी घी"
+        fat_hing = _fmt_list(_fmt_ing_group(fats, "Hinglish"), "aur") or f"{_fmt_num(10 * servings)} g Desi Ghee"
+
+        main_en = _fmt_list(_fmt_ing_group(mains, "English")) or dish_name
+        main_hi = _fmt_list(_fmt_ing_group(mains, "Hindi"), "और") or dish_name
+        main_hing = _fmt_list(_fmt_ing_group(mains, "Hinglish"), "aur") or dish_name
+
+        prep_en = "Wash and grate " if ctx["has_grate"] else "Prepare "
+        prep_hi = "अच्छे से धोकर कद्दूकस किया हुआ " if ctx["has_grate"] else ""
+        prep_hing = "acche se dho kar kaddukas kiya hua " if ctx["has_grate"] else ""
+
+        en_steps.append(f"Heat {fat_en} in {vessel['English']} over medium-low heat. {prep_en}{main_en} and roast for 5 to 6 minutes until fragrant.")
+        hi_steps.append(f"{vessel['Hindi']} में धीमी-मध्यम आंच पर {fat_hi} गरम करें। अब {prep_hi}{main_hi} डालकर 5 से 6 मिनट तक खुशबू आने तक भूनें।")
+        hing_steps.append(f"{vessel['Hinglish']} mein dheemi-medium aanch par {fat_hing} garam karein. Ab {prep_hing}{main_hing} daal kar 5 se 6 minute khushboo aane tak bhoonein.")
+
+        if liquids:
+            liq_en = _fmt_list(_fmt_ing_group(liquids, "English"))
+            liq_hi = _fmt_list(_fmt_ing_group(liquids, "Hindi"), "और")
+            liq_hing = _fmt_list(_fmt_ing_group(liquids, "Hinglish"), "aur")
+            if ctx["uses_cooker"]:
+                en_steps.append(f"Pour in {liq_en}, close the lid, and pressure cook for 2 whistles. Release pressure and simmer until the liquid reduces.")
+                hi_steps.append(f"इसमें {liq_hi} मिलाएं, ढक्कन बंद करके 2 सीटी आने तक पकाएं, फिर धीमी आंच पर गाढ़ा होने तक भूनें।")
+                hing_steps.append(f"Isme {liq_hing} milayein, dhakkan band karke 2 seeti lagayein, aur phir dheemi aanch par gaadha hone tak pakayein.")
+            else:
+                en_steps.append(f"Add {liq_en} and simmer slowly over low heat, stirring occasionally until the liquid is absorbed.")
+                hi_steps.append(f"अब इसमें {liq_hi} डालें और धीमी आंच पर बीच-बीच में चलाते हुए दूध सूखने तक पकाएं।")
+                hing_steps.append(f"Ab isme {liq_hing} daalein aur dheemi aanch par beech-beech mein chalate hue doodh sookhne tak pakayein.")
+
+        if sweets:
+            sw_en = _fmt_list(_fmt_ing_group(sweets, "English"))
+            sw_hi = _fmt_list(_fmt_ing_group(sweets, "Hindi"), "और")
+            sw_hing = _fmt_list(_fmt_ing_group(sweets, "Hinglish"), "aur")
+            en_steps.append(f"Stir in {sw_en} and cook for another 4 to 5 minutes until the {dish_name} turns rich and glossy.")
+            hi_steps.append(f"अब {sw_hi} मिलाएं और 4 से 5 मिनट तक लगातार चलाते हुए पकाएं जब तक {dish_name} में बढ़िया चमक न आ जाए।")
+            hing_steps.append(f"Ab {sw_hing} milayein aur 4 se 5 minute tak lagatar chalate hue pakayein jab tak {dish_name} rich aur glossy na ho jaye.")
+
+        if garnishes:
+            gar_en = _fmt_list(_fmt_ing_group(garnishes, "English"))
+            gar_hi = _fmt_list(_fmt_ing_group(garnishes, "Hindi"), "और")
+            gar_hing = _fmt_list(_fmt_ing_group(garnishes, "Hinglish"), "aur")
+            en_steps.append(f"Finish with {gar_en}, mix well, and serve the {dish_name} warm.")
+            hi_steps.append(f"अंत में {gar_hi} मिलाकर अच्छे से चलाएं और गरमा-गरम {dish_name} परोसें।")
+            hing_steps.append(f"Aakhir mein {gar_hing} mila kar acche se mix karein aur garma-garam {dish_name} paros dein.")
+        else:
+            en_steps.append(f"Turn off the heat and serve the {dish_name} warm.")
+            hi_steps.append(f"गैस बंद करें और गरमा-गरम {dish_name} परोसें।")
+            hing_steps.append(f"Gas band karein aur garma-garam {dish_name} serve karein.")
+
+        return {"English": en_steps, "Hindi": hi_steps, "Hinglish": hing_steps}
+
+    # --- GENERAL SAVORY INDIAN RECIPES ---
+    if mains and (ctx["has_soak_or_wash"] or ctx["has_dry_roast"]):
+        m_en = _fmt_list(_fmt_ing_group(mains, "English"))
+        m_hi = _fmt_list(_fmt_ing_group(mains, "Hindi"), "और")
+        m_hing = _fmt_list(_fmt_ing_group(mains, "Hinglish"), "aur")
+        if ctx["has_dry_roast"] and any(it["id"] == "suji" for it in mains):
+            en_steps.append(f"Dry-roast {m_en} in a pan over low heat for 3 to 4 minutes until lightly aromatic, then set aside.")
+            hi_steps.append(f"एक पैन में धीमी आंच पर {m_hi} को 3 से 4 मिनट तक हल्की खुशबू आने तक भूनकर अलग रख लें।")
+            hing_steps.append(f"Ek pan mein dheemi aanch par {m_hing} ko 3 se 4 minute halki khushboo aane tak dry-roast karke alag rakh lein.")
+        elif ctx["has_soak_or_wash"]:
+            en_steps.append(f"Rinse and prepare {m_en} thoroughly, drain excess water, and keep aside.")
+            hi_steps.append(f"{m_hi} को साफ पानी से अच्छी तरह धोकर तैयार कर लें और अतिरिक्त पानी निकाल दें।")
+            hing_steps.append(f"{m_hing} ko saaf paani se acche se dho kar tayyar kar lein aur extra paani nikaal dein.")
+
+    fat_en = _fmt_list(_fmt_ing_group(fats, "English"))
+    fat_hi = _fmt_list(_fmt_ing_group(fats, "Hindi"), "और")
+    fat_hing = _fmt_list(_fmt_ing_group(fats, "Hinglish"), "aur")
+
+    tad_en = _fmt_list(_fmt_ing_group(tadkas, "English"))
+    tad_hi = _fmt_list(_fmt_ing_group(tadkas, "Hindi"), "और")
+    tad_hing = _fmt_list(_fmt_ing_group(tadkas, "Hinglish"), "aur")
+
+    if fats or tadkas:
+        f_en = fat_en or f"{_fmt_num(10 * servings)} ml Cooking Oil"
+        f_hi = fat_hi or f"{_fmt_num(10 * servings)} मिली कुकिंग तेल"
+        f_hing = fat_hing or f"{_fmt_num(10 * servings)} ml Cooking Oil"
+        if tadkas:
+            en_steps.append(f"Heat {f_en} in {vessel['English']} over medium heat, add {tad_en}, and let them crackle for 30 seconds.")
+            hi_steps.append(f"{vessel['Hindi']} में मध्यम आंच पर {f_hi} गरम करें, फिर {tad_hi} डालकर 30 सेकंड तक तड़कने दें।")
+            hing_steps.append(f"{vessel['Hinglish']} mein medium aanch par {f_hing} garam karein, phir {tad_hing} daal kar 30 second tadakne dein.")
+        else:
+            en_steps.append(f"Heat {f_en} in {vessel['English']} over medium heat.")
+            hi_steps.append(f"{vessel['Hindi']} में मध्यम आंच पर {f_hi} गरम करें।")
+            hing_steps.append(f"{vessel['Hinglish']} mein medium aanch par {f_hing} garam karein.")
+
+    arom_en = _fmt_list(_fmt_ing_group(aromatics, "English"))
+    arom_hi = _fmt_list(_fmt_ing_group(aromatics, "Hindi"), "और")
+    arom_hing = _fmt_list(_fmt_ing_group(aromatics, "Hinglish"), "aur")
+
+    sp_en = _fmt_list(_fmt_ing_group(spices, "English"))
+    sp_hi = _fmt_list(_fmt_ing_group(spices, "Hindi"), "और")
+    sp_hing = _fmt_list(_fmt_ing_group(spices, "Hinglish"), "aur")
+    only_salt = bool(spices) and all(it["id"] == "salt" for it in spices)
+
+    if aromatics and spices:
+        if only_salt:
+            en_steps.append(f"Add {arom_en} and sauté for 3 to 4 minutes until softened, then season with {sp_en}.")
+            hi_steps.append(f"अब {arom_hi} डालकर 3 से 4 मिनट तक हल्का भूनें और {sp_hi} मिलाएं।")
+            hing_steps.append(f"Ab {arom_hing} daal kar 3 se 4 minute halka bhoonein aur {sp_hing} mila dein.")
+        else:
+            en_steps.append(f"Add {arom_en} and sauté for 3 to 4 minutes until softened. Mix in {sp_en} and cook for 1 minute until aromatic.")
+            hi_steps.append(f"अब {arom_hi} डालकर 3 से 4 मिनट तक सुनहरा होने तक भूनें। फिर {sp_hi} मिलाकर 1 मिनट धीमी आंच पर पकाएं।")
+            hing_steps.append(f"Ab {arom_hing} daal kar 3 se 4 minute sunehra hone tak bhoonein. Phir {sp_hing} mila kar 1 minute dheemi aanch par pakayein.")
+    elif aromatics:
+        en_steps.append(f"Add {arom_en} and sauté over medium heat for 3 to 4 minutes until golden and fragrant.")
+        hi_steps.append(f"अब {arom_hi} डालकर मध्यम आंच पर 3 से 4 मिनट तक सुनहरा होने तक भूनें।")
+        hing_steps.append(f"Ab {arom_hing} daal kar medium aanch par 3 se 4 minute sunehra hone tak bhoonein.")
+    elif spices:
+        if only_salt:
+            en_steps.append(f"Season with {sp_en} and mix thoroughly.")
+            hi_steps.append(f"स्वाद के लिए {sp_hi} डालकर अच्छे से मिलाएं।")
+            hing_steps.append(f"Swaad ke liye {sp_hing} daal kar acche se milayein.")
+        else:
+            en_steps.append(f"Stir in {sp_en} over low heat for 30 seconds so the spices release their aroma without burning.")
+            hi_steps.append(f"धीमी आंच पर {sp_hi} डालकर 30 सेकंड भूनें ताकि मसालों की खुशबू अच्छी तरह आ जाए।")
+            hing_steps.append(f"Dheemi aanch par {sp_hing} daal kar 30 second bhoonein taaki masale jalein nahi aur khushboo aa jaye.")
+
+    if mains or liquids:
+        m_en = _fmt_list(_fmt_ing_group(mains, "English"))
+        m_hi = _fmt_list(_fmt_ing_group(mains, "Hindi"), "और")
+        m_hing = _fmt_list(_fmt_ing_group(mains, "Hinglish"), "aur")
+
+        liq_en = _fmt_list(_fmt_ing_group(liquids, "English"))
+        liq_hi = _fmt_list(_fmt_ing_group(liquids, "Hindi"), "और")
+        liq_hing = _fmt_list(_fmt_ing_group(liquids, "Hinglish"), "aur")
+
+        if mains and liquids:
+            if ctx["uses_cooker"]:
+                en_steps.append(f"Add {m_en} along with {liq_en}, stir well, and pressure cook for 3 to 4 whistles until tender.")
+                hi_steps.append(f"अब {m_hi} और {liq_hi} डालकर अच्छे से मिलाएं और 3 से 4 सीटी आने तक पकाएं।")
+                hing_steps.append(f"Ab {m_hing} aur {liq_hing} daal kar acche se milayein aur 3 se 4 seeti aane tak pakayein.")
+            else:
+                en_steps.append(f"Mix in {m_en} and {liq_en}, cover, and cook over low heat for 6 to 8 minutes until thoroughly cooked.")
+                hi_steps.append(f"अब {m_hi} और {liq_hi} मिलाकर ढक दें और धीमी आंच पर 6 से 8 मिनट तक अच्छी तरह पकने दें।")
+                hing_steps.append(f"Ab {m_hing} aur {liq_hing} mila kar dhak dein aur dheemi aanch par 6 se 8 minute acche se pakne dein.")
+        elif mains:
+            if ctx["uses_tawa"]:
+                en_steps.append(f"Prepare the {m_en} mixture evenly and cook on {vessel['English']} for 2 to 3 minutes per side until golden and crisp.")
+                hi_steps.append(f"{m_hi} को तैयार करके {vessel['Hindi']} पर दोनों तरफ से 2 से 3 मिनट तक सुनहरा और कुरकुरा सेंक लें।")
+                hing_steps.append(f"{m_hing} ko tayyar karke {vessel['Hinglish'].lower()} par dono taraf se 2 se 3 minute sunehra aur crispy senk lein.")
+            else:
+                en_steps.append(f"Add {m_en}, toss gently to coat with the seasoning, cover, and cook over low heat for 5 to 7 minutes.")
+                hi_steps.append(f"अब {m_hi} डालकर मसाले में अच्छी तरह मिलाएं, ढक दें और धीमी आंच पर 5 से 7 मिनट तक पकाएं।")
+                hing_steps.append(f"Ab {m_hing} daal kar masale mein acche se milayein, dhak dein aur dheemi aanch par 5 se 7 minute pakayein.")
+        elif liquids:
+            en_steps.append(f"Pour in {liq_en} and simmer for 5 minutes until well blended.")
+            hi_steps.append(f"अब {liq_hi} डालकर 5 मिनट तक धीमी आंच पर उबालें।")
+            hing_steps.append(f"Ab {liq_hing} daal kar 5 minute dheemi aanch par ubaalein.")
+
+    if garnishes or sweets:
+        fin_items = garnishes + sweets
+        g_en = _fmt_list(_fmt_ing_group(fin_items, "English"))
+        g_hi = _fmt_list(_fmt_ing_group(fin_items, "Hindi"), "और")
+        g_hing = _fmt_list(_fmt_ing_group(fin_items, "Hinglish"), "aur")
+        en_steps.append(f"Garnish with {g_en}, mix gently, and serve the {dish_name} hot.")
+        hi_steps.append(f"ऊपर से {g_hi} डालकर हल्के हाथ से मिलाएं और गरमा-गरम {dish_name} परोसें।")
+        hing_steps.append(f"Upar se {g_hing} daal kar halke haath se milayein aur garma-garam {dish_name} paros dein.")
+    else:
+        en_steps.append(f"Taste and adjust seasoning if needed, then serve the {dish_name} hot.")
+        hi_steps.append(f"स्वाद चेक करें और गरमा-गरम {dish_name} परोसें।")
+        hing_steps.append(f"Taste check karein aur garma-garam {dish_name} paros dein.")
+
+    if len(en_steps) <= 1:
+        en_steps = [
+            f"Measure and prepare all base ingredients for {dish_name} ({servings} servings).",
+            f"Heat oil or ghee in {vessel['English']} over medium heat and sauté aromatics and spices until fragrant.",
+            f"Add the main ingredients for {dish_name}, mix well, and cook covered over low heat until done.",
+            f"Adjust salt to taste, garnish with fresh coriander, and serve {dish_name} hot.",
+        ]
+        hi_steps = [
+            f"{dish_name} ({servings} लोगों के लिए) की सभी सामग्री सटीक मात्रा में तैयार कर लें।",
+            f"{vessel['Hindi']} में मध्यम आंच पर तेल या घी गरम करें और तड़का व मसाले खुशबू आने तक भूनें।",
+            f"अब {dish_name} की मुख्य सामग्री डालकर अच्छे से मिलाएं और धीमी आंच पर ढककर पकाएं।",
+            f"स्वादानुसार नमक मिलाएं, हरे धनिए से सजाएं और गरमा-गरम {dish_name} परोसें।",
+        ]
+        hing_steps = [
+            f"{dish_name} ({servings} logon ke liye) ki saari samagri exact quantities mein tayyar kar lein.",
+            f"{vessel['Hinglish']} mein medium aanch par tel ya ghee garam karein aur tadka aur masale khushboo aane tak bhoonein.",
+            f"Ab {dish_name} ki main samagri daal kar acche se milayein aur dheemi aanch par dhak kar pakayein.",
+            f"Swaad anusar namak milayein, hare dhaniye se garnish karein aur garma-garam {dish_name} paros dein.",
+        ]
+
+    return {
+        "English": [_capitalize_first(s) for s in en_steps],
+        "Hindi": hi_steps,
+        "Hinglish": [_capitalize_first(s) for s in hing_steps],
+    }
+
 
 def _clean_for_voice(text, language="Hinglish"):
-    """Written text ko natural bolne layak banao ('g' -> 'gram', symbols remove)."""
-    v = re.sub(r"[*`#🍲⚖️🔥💪⏱️•→\-]+", " ", str(text or ""))
+    """Written text ko natural bolne layak banao ('g' -> 'grams', symbols remove)."""
+    v = re.sub(r"<[^>]+>", " ", str(text or ""))
+    v = re.sub(r"[*`#🍲⚖️🔥💪⏱️•→\-]+", " ", v)
     if language == "Hindi":
         v = re.sub(r"\b(\d+(?:\.\d+)?)\s*g\b", r"\1 ग्राम", v)
         v = re.sub(r"\b(\d+(?:\.\d+)?)\s*ml\b", r"\1 मिलीलीटर", v)
@@ -585,55 +751,61 @@ def _clean_for_voice(text, language="Hinglish"):
     return re.sub(r"\s+", " ", v).strip()
 
 
-def _split_into_steps(text):
-    """Recipe text ko clean numbered steps me todega (Chatbot & PDF ke liye)."""
-    if not text or not text.strip():
-        return []
-    parts = [p.strip() for p in re.split(r"[.।\n!?]+", text) if len(p.strip()) > 3]
-    return parts if parts else [text.strip()]
+def generate_3lang_recipe_scripts(raw_text, dish_name, conversions, servings=1, matched_items=None):
+    """Teeno languages me clean, numbered written scripts (PDF/TXT/HTML safe), voice scripts, aur steps banayega."""
+    if matched_items is None:
+        matched_items = []
+        for row in conversions:
+            ing_obj = match_ingredient_info(row["andaaz"])
+            if ing_obj:
+                matched_items.append({
+                    "id": ing_obj["id"],
+                    "names": ing_obj["names"],
+                    "grams": row["grams"],
+                    "role": ing_obj["role"],
+                })
+            else:
+                matched_items.append({
+                    "id": "custom",
+                    "names": row.get("_names") or {"English": row["andaaz"], "Hindi": row["andaaz"], "Hinglish": row["andaaz"]},
+                    "grams": row["grams"],
+                    "role": row.get("_role", "main"),
+                })
 
+    steps_3lang = _build_structured_steps(dish_name, matched_items, raw_text, servings=servings)
 
-def generate_3lang_recipe_scripts(raw_text, dish_name, conversions, servings=1):
-    """Teeno languages me exact-gram written script, voice script, aur numbered steps banayega."""
-    base_hi = convert_andaaz_in_instructions(raw_text, servings=servings, language="Hindi")
-    base_en = convert_andaaz_in_instructions(raw_text, servings=servings, language="English")
-    base_hing = convert_andaaz_in_instructions(raw_text, servings=servings, language="Hinglish")
+    def _format_plain_steps(step_list):
+        return "\n".join(f"{i}. {s}" for i, s in enumerate(step_list, 1))
 
-    hi_inst = _safe_translate(base_hi, "hi")
-    en_inst = _safe_translate(base_en, "en")
-    hing_inst = _devanagari_to_hinglish(base_hing) if re.search(r"[\u0900-\u097F]", base_hing) else base_hing
+    written_scripts = {
+        "English": _format_plain_steps(steps_3lang["English"]),
+        "Hindi": _format_plain_steps(steps_3lang["Hindi"]),
+        "Hinglish": _format_plain_steps(steps_3lang["Hinglish"]),
+    }
 
     ing_lines = {"Hindi": [], "English": [], "Hinglish": []}
-    for row in conversions:
-        ing_obj = match_ingredient_info(row["andaaz"])
-        g_txt = row["grams"]
-        if ing_obj:
-            ing_lines["English"].append(f"{ing_obj['names']['English']} {g_txt}")
-            ing_lines["Hindi"].append(f"{ing_obj['names']['Hindi']} {g_txt.replace('g', 'ग्राम').replace('ml', 'मिली')}")
-            ing_lines["Hinglish"].append(f"{ing_obj['names']['Hinglish']} {g_txt}")
-        else:
-            ing_lines["English"].append(f"{row['andaaz']} ({g_txt})")
-            ing_lines["Hindi"].append(f"{row['andaaz']} ({g_txt})")
-            ing_lines["Hinglish"].append(f"{row['andaaz']} ({g_txt})")
-
-    written_scripts = {"English": en_inst, "Hindi": hi_inst, "Hinglish": hing_inst}
-    steps_3lang = {
-        "English": _split_into_steps(en_inst),
-        "Hindi": _split_into_steps(hi_inst),
-        "Hinglish": _split_into_steps(hing_inst),
-    }
+    for it in matched_items:
+        ing_lines["English"].append(f"{it['grams']} {it['names']['English']}")
+        ing_lines["Hindi"].append(f"{_grams_for_lang(it['grams'], 'Hindi')} {it['names']['Hindi']}")
+        ing_lines["Hinglish"].append(f"{it['grams']} {it['names']['Hinglish']}")
 
     voice_scripts = {
         "English": _clean_for_voice(
-            f"{dish_name} recipe for {servings} servings. Ingredients: {', '.join(ing_lines['English'])}. Steps: {en_inst}",
+            f"{dish_name} recipe for {servings} servings. "
+            f"Ingredients: {', '.join(ing_lines['English'])}. "
+            f"Method: {' '.join(steps_3lang['English'])}",
             language="English",
         ),
         "Hindi": _clean_for_voice(
-            f"{dish_name} की रेसिपी, {servings} लोगों के लिए। सटीक सामग्री: {', '.join(ing_lines['Hindi'])}। बनाने की विधि: {hi_inst}",
+            f"{dish_name} की रेसिपी, {servings} लोगों के लिए। "
+            f"सटीक सामग्री: {', '.join(ing_lines['Hindi'])}। "
+            f"बनाने की विधि: {' '.join(steps_3lang['Hindi'])}",
             language="Hindi",
         ),
         "Hinglish": _clean_for_voice(
-            f"{dish_name} ki recipe, {servings} logon ke liye. Exact samagri: {', '.join(ing_lines['Hinglish'])}. Banane ka tarika: {hing_inst}",
+            f"{dish_name} ki recipe, {servings} logon ke liye. "
+            f"Exact samagri: {', '.join(ing_lines['Hinglish'])}. "
+            f"Banane ka tarika: {' '.join(steps_3lang['Hinglish'])}",
             language="Hinglish",
         ),
     }
@@ -645,20 +817,23 @@ def generate_3lang_recipe_scripts(raw_text, dish_name, conversions, servings=1):
 # 6. MAIN UNIVERSAL ENGINE (HAR DISH KE LIYE)
 # ==========================================
 def match_ingredient_info(text):
-    """Exact word-boundary ke saath INGREDIENT_DB entry dhoondo."""
+    """Exact word-boundary ke saath INGREDIENT_DB entry dhoondo (dal verb-safe)."""
     lowered = (text or "").lower()
     for item in INGREDIENT_DB:
-        if any(_has_word(lowered, kw) for kw in item["keywords"]):
+        if any(_has_word(lowered, kw, ing_id=item["id"]) for kw in item["keywords"]):
             return item
     return None
 
 
 def _extract_quantity_before(context_before, ing, language="Hinglish"):
     """
-    Ingredient ke pehle likhi metric (1 किलो, 500 ग्राम, 1 लीटर) ya
-    andaaz quantity (thoda sa, 2 katori, ek mutthi) ko exact grams me badlega.
+    Sirf ingredient ke theek pehle wale clause me likhi quantity padhega
+    (comma ya 'aur'/'and' ke peeche wali doosre ingredient ki quantity bleed nahi hogi).
     """
-    ctx = context_before.translate(DEVANAGARI_DIGITS).lower()
+    clause = _CLAUSE_SPLIT_RE.split(context_before)[-1]
+    ctx = clause.translate(DEVANAGARI_DIGITS).lower().strip()
+    if not ctx:
+        return round(float(ing["base_grams"]), 1), None
 
     lbl = {
         "thoda": {"English": "a little (1/2 tsp)", "Hindi": "थोड़ा सा (1/2 चम्मच)", "Hinglish": "thoda sa (1/2 tsp)"},
@@ -676,18 +851,27 @@ def _extract_quantity_before(context_before, ing, language="Hinglish"):
     lang = language if language in ("English", "Hindi", "Hinglish") else "Hinglish"
 
     mult = 1.0
+    has_explicit_num = False
     nums = re.findall(r"(\d+(?:\.\d+)?)", ctx)
     if nums:
         val = float(nums[-1])
         if 0.1 <= val <= 1000:
             mult = val
+            has_explicit_num = True
     else:
         for word, val in WORD_TO_NUM.items():
-            if re.search(rf"{_WB_L}{re.escape(word)}{_WB_R}", ctx):
+            for m_w in re.finditer(rf"{_WB_L}{re.escape(word)}{_WB_R}", ctx):
+                if word == "do":
+                    prev_words = ctx[:m_w.start()].strip().split()
+                    if prev_words and prev_words[-1] in _DO_VERB_PRECEDERS:
+                        continue
                 mult = val
+                has_explicit_num = True
+                break
+            if has_explicit_num:
                 break
 
-    # Metric weights pehle check karo (1 किलो -> 1000 g, 500 ग्राम -> 500 g, 1 लीटर -> 1000 ml)
+    # 1. Explicit metric units first
     if re.search(rf"{_WB_L}(?:किलो|किलोग्राम|kg|kilo|kilogram){_WB_R}", ctx):
         return round(1000.0 * mult, 1), f"{_fmt_num(mult)} {lbl['kg'][lang]}"
     if re.search(rf"{_WB_L}(?:पाव|paav){_WB_R}", ctx):
@@ -697,14 +881,7 @@ def _extract_quantity_before(context_before, ing, language="Hinglish"):
     if re.search(rf"{_WB_L}(?:लीटर|लिटर|ltr|liter|litre){_WB_R}", ctx):
         return round(1000.0 * mult, 1), f"{_fmt_num(mult)} {lbl['liter'][lang]}"
 
-    # Traditional andaaz units
-    if re.search(rf"{_WB_L}(?:thoda|thodi|thode|little|थोड़ा|थोड़ी|थोड़े){_WB_R}", ctx):
-        return 2.5, lbl["thoda"][lang]
-    if re.search(rf"{_WB_L}(?:chutki|pinch|चुटकी){_WB_R}", ctx):
-        return 1.0, lbl["chutki"][lang]
-    if re.search(rf"{_WB_L}(?:swad|taste|स्वाद){_WB_R}", ctx):
-        return 5.0, lbl["swad"][lang]
-
+    # 2. Specific container units BEFORE vague 'thoda'
     if re.search(rf"{_WB_L}(?:katori|bowl|bowls|कटोरी){_WB_R}", ctx):
         return round(80.0 * mult, 1), f"{_fmt_num(mult)} {lbl['katori'][lang]}"
     if re.search(rf"{_WB_L}(?:mutthi|handful|मुट्ठी){_WB_R}", ctx):
@@ -716,23 +893,37 @@ def _extract_quantity_before(context_before, ing, language="Hinglish"):
     if re.search(rf"{_WB_L}(?:glass|गिलास){_WB_R}", ctx):
         return round(250.0 * mult, 1), f"{_fmt_num(mult)} {lbl['glass'][lang]}"
 
+    # 3. Traditional vague andaaz phrases (within same clause only)
+    if re.search(rf"{_WB_L}(?:chutki|pinch|चुटकी){_WB_R}", ctx):
+        return 1.0, lbl["chutki"][lang]
+    if re.search(rf"{_WB_L}(?:swad|taste|स्वाद){_WB_R}", ctx):
+        return 5.0, lbl["swad"][lang]
+    if re.search(rf"{_WB_L}(?:thoda|thodi|thode|little|थोड़ा|थोड़ी|थोड़े){_WB_R}", ctx):
+        g_val = float(ing["base_grams"]) if ing["role"] in ("fat", "liquid") else 2.5
+        return g_val, lbl["thoda"][lang]
+
+    # 4. Bare count (e.g. "2 aloo", "2 pyaz")
+    if has_explicit_num:
+        return round(ing["base_grams"] * mult, 1), f"{_fmt_num(mult)}"
+
     return round(ing["base_grams"] * mult, 1), None
 
 
 def build_dynamic_recipe(transcript_text, dish="Home Recipe", language="Hinglish", servings=1, fallback_fn=None):
     """
-    UNIVERSAL MASTER ENGINE:
-    - 60+ DB ingredients + Unknown-Ingredient Auto-Catcher (kisi bhi dish ke liye)
-    - 22+ smart dish combos detection
-    - Multiple mentions check (e.g. 'गाजर' + '1 किलो गाजर' -> 1000 g pick karega)
+    UNIVERSAL MASTER ENGINE (Grammar-Perfect & Clause-Isolated):
+    - 60+ DB ingredients + Unknown-Ingredient Auto-Catcher
+    - Clause-isolated quantity extraction (zero quantity bleeding across commas)
+    - Fixed 'daal do' -> Dal & 'do' -> 2x false positives
+    - Clean, grammatically accurate 3-language structured steps & voice scripts
     - Live servings scaling (grams, calories, protein, approx Rs prices)
-    - 3-Language written scripts (inline exact grams), voice scripts, & numbered steps
     """
     text = (transcript_text or "").strip()
     lowered = text.lower()
     detected_dish = detect_dish_from_text(text, fallback_dish=dish)
 
     conversions = []
+    matched_items = []
     grocery_items = []
     matched_keywords = set()
     total_calories = 0
@@ -740,11 +931,9 @@ def build_dynamic_recipe(transcript_text, dish="Home Recipe", language="Hinglish
 
     if text:
         for ing in INGREDIENT_DB:
-            # Ingredient ke saare occurrences check karo aur quantity wala mention prefer karo
             all_positions = []
             for kw in ing["keywords"]:
-                for m_kw in re.finditer(rf"{_WB_L}{re.escape(kw)}{_WB_R}", lowered):
-                    all_positions.append(m_kw.start())
+                all_positions.extend(_find_keyword_positions(lowered, kw, ing_id=ing["id"]))
 
             if not all_positions:
                 continue
@@ -762,7 +951,6 @@ def build_dynamic_recipe(transcript_text, dish="Home Recipe", language="Hinglish
                     chosen_phrase = cand_phrase
                     break
 
-            # Agar kisi bhi mention par explicit quantity na ho to default base_grams lo
             if chosen_base_g is None:
                 chosen_base_g = float(ing["base_grams"])
 
@@ -779,6 +967,13 @@ def build_dynamic_recipe(transcript_text, dish="Home Recipe", language="Hinglish
                 "grams": grams_str,
                 "calories": int(cals),
             })
+            matched_items.append({
+                "id": ing["id"],
+                "names": ing["names"],
+                "grams": grams_str,
+                "role": ing["role"],
+                "first_pos": all_positions[0],
+            })
 
             if not ing.get("skip_grocery"):
                 est_price = max(ing["min_price"], round((scaled_g / 100.0) * ing["price_per_100"]))
@@ -793,11 +988,20 @@ def build_dynamic_recipe(transcript_text, dish="Home Recipe", language="Hinglish
             total_calories += cals
             total_protein += prot
 
-        # Koi bilkul naya ingredient ho (jaise makhana, til) to auto-catch karo
         extra_conv, extra_groc = _catch_unknown_ingredients(text, matched_keywords, servings=servings)
+        for ec in extra_conv:
+            matched_items.append({
+                "id": "custom",
+                "names": ec.pop("_names"),
+                "grams": ec["grams"],
+                "role": ec.pop("_role"),
+                "first_pos": 999999,
+            })
         conversions.extend(extra_conv)
         grocery_items.extend(extra_groc)
         total_calories += sum(c["calories"] for c in extra_conv)
+
+    matched_items.sort(key=lambda x: x.get("first_pos", 999999))
 
     if not conversions and fallback_fn is not None and not text:
         fb = fallback_fn(text, dish=detected_dish)
@@ -817,6 +1021,7 @@ def build_dynamic_recipe(transcript_text, dish="Home Recipe", language="Hinglish
         dish_name=detected_dish,
         conversions=conversions,
         servings=servings,
+        matched_items=matched_items if matched_items else None,
     )
 
     return {
