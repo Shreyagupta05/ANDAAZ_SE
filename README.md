@@ -29,3 +29,6 @@ ANDAAZ_SE/
     ├── grocery.py          # Dynamic hostel grocery & budget tab
     ├── scaler.py           # Serving multiplier logic
     └── transcribe.py       # Chunked video transcription & live mic handling
+    ## 🎥 Demo Video
+Watch the walkthrough of **ANDAAZ SE — Taste of Home**:
+👉 [Watch Demo Video on YouTube](https://www.youtube.com/watch?v=EKA1LdO4bf4)
