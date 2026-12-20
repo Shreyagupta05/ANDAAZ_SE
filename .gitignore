@@ -1,7 +1,12 @@
-.venv/
+﻿.venv/
 __pycache__/
 *.pyc
 uploads/
+.env
+family_vault.json
+*.zip
+Screen Recording*.mp4
+.DS_Store
+
 users_data.json
 community_data.json
-.env
